@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.sqlite3*
+*.db
+.env*
+.venv/
+private/
+web-jobs/
+runs/
+.local/
+*.alp
+*.mp4
+*.docx
+
+!/plugins/anylab/runtime/templates/models/**/Model.alp
+!/plugins/anylab/runtime/templates/models/5.2/1/ConveyorLine.alp
+!/plugins/anylab/runtime/templates/reports/lab-*.docx

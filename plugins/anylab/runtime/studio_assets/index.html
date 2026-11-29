@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="anylab-token" content="__ANYLAB_TOKEN__">
+  <title>AnyLab Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+</head>
+<body>
+  <canvas class="activity-grid" id="activity-grid" aria-hidden="true"></canvas>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true">A</span><strong>AnyLab <span>Studio</span></strong></div>
+    <nav class="workspace-nav" aria-label="Мастерская">
+      <button type="button" data-view="setup" aria-current="page">Настройка</button>
+      <button type="button" data-view="builds">Сборки</button>
+    </nav>
+  </header>
+  <main>
+    <div class="workspace" id="setup-view">
+      <div class="lab-strip">
+        <nav id="labs" aria-label="Лабораторная работа"></nav>
+      </div>
+      <form id="config" class="workspace-content">
+        <div class="page-heading">
+          <span class="page-context" id="lab-context"></span>
+          <h1 id="lab-heading">Настройка лабораторной</h1>
+        </div>
+        <nav class="settings-nav" aria-label="Параметры лабораторной">
+          <button type="button" data-settings="scene" aria-current="true">Сцена</button>
+          <button type="button" data-settings="report">Отчёт</button>
+          <button type="button" data-settings="codex">Codex</button>
+        </nav>
+        <section data-settings-panel="scene" aria-label="Сцена">
+          <h2>Сцена</h2>
+          <fieldset id="template-options"><legend>Оформление</legend><div id="templates" class="options"></div></fieldset>
+          <fieldset id="addon-options"><legend>Дополнения</legend><div id="addons" class="options"></div></fieldset>
+          <div id="details" class="fields"></div>
+          <fieldset id="car-colors" hidden>
+            <legend>Цвета машин по топливу</legend>
+            <div class="fields color-fields" id="car-color-fields"></div>
+          </fieldset>
+          <p id="metro-hint" class="hint" hidden>У каждой станции своя учебная планировка по мотивам реальной. Она используется в 4.1 и 4.2. ТЦ добавляется в 4.2.</p>
+          <label id="hold-option">Выдержка камеры на каждом 3D-ракурсе<select name="hold">
+            <option value="0">По сценарию лабораторной</option><option value="6">6 секунд</option>
+            <option value="8">8 секунд</option><option value="10">10 секунд</option><option value="12">12 секунд</option>
+          </select></label>
+          <label>Скорость демонстрации<select name="speed">
+            <option value="0">По сценарию лабораторной</option>
+            <option value="0.5">0,5×</option><option value="1">1×</option><option value="2">2×</option>
+            <option value="3">3×</option><option value="4">4×</option>
+          </select></label>
+        </section>
+        <section data-settings-panel="codex" aria-label="Codex" hidden>
+          <h2>Настройки Codex</h2>
+          <div class="fields" id="codex-options">
+            <label>Модель Codex CLI<select id="codex-model"><option value="">Из настроек Codex CLI</option></select></label>
+            <label>Усилие рассуждения<select id="codex-effort" disabled></select></label>
+            <label>Режим<select id="codex-speed" disabled><option value="standard">Обычный</option><option value="fast">С ускорением</option></select></label>
+          </div>
+          <label>Пожелания к модели<textarea name="idea" rows="3" maxlength="4000" placeholder="Например, добавьте новый тип детали или подготовьте другую станцию"></textarea></label>
+          <p id="codex-hint" class="hint"></p>
+          <label id="native-approval-option" hidden><input type="checkbox" id="native-approval"> Разрешить AnyLab запускать модели этой сборки в настольном AnyLogic</label>
+        </section>
+        <section data-settings-panel="report" aria-label="Отчёт" hidden>
+          <h2>Отчёт</h2>
+          <div class="fields">
+            <label>Студент<input name="student" required maxlength="80" autocomplete="off" placeholder="Фамилия И.О."></label>
+            <label>Группа<input name="group" required maxlength="30" autocomplete="off" placeholder="Б24-503"></label>
+            <label>Преподаватель<input name="teacher" maxlength="80"></label>
+            <label>Зерно оформления<input name="seed" type="number" min="0" max="2147483647" value="73" required></label>
+          </div>
+          <label>Примечания к отчёту<textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+          <label>Фото в отчёт <input name="photoFile" type="file" accept="image/jpeg,image/png"></label>
+        </section>
+        <p id="setup-error" class="form-error" role="alert" hidden></p>
+        <div class="actions build-actions">
+          <button id="build-package" type="submit" value="full">Собрать комплект</button>
+          <button type="submit" value="prepare" class="secondary">Подготовить модели</button>
+          <button type="submit" value="preview" class="secondary">3D-предпросмотр</button>
+        </div>
+      </form>
+    </div>
+    <div class="workspace" id="builds-view" hidden>
+      <aside class="workspace-rail">
+        <div class="history-panel">
+          <div class="section-heading">
+            <h2 class="rail-title">История сборок</h2>
+            <span id="history-count" class="quiet"></span>
+          </div>
+          <p id="history-empty" class="quiet">Сборок пока нет.</p>
+          <ul id="history-list" class="history-list"></ul>
+        </div>
+      </aside>
+      <div class="workspace-content build-content">
+        <div class="page-heading">
+          <span id="build-state" class="build-state" hidden></span>
+          <h1 id="job-title">Ход сборки</h1>
+        </div>
+        <section class="status">
+          <p id="status" role="status">Выберите сборку в истории или создайте новую в настройках.</p>
+          <p id="job-codex" class="hint" hidden></p>
+          <div id="job-progress" hidden>
+            <div class="section-heading progress-heading">
+              <label for="progress-bar">Прогресс сборки</label>
+              <span id="progress-count"></span>
+            </div>
+            <progress id="progress-bar"></progress>
+            <ol id="job-steps" class="step-list"></ol>
+          </div>
+          <div id="assistant-handoff" hidden>
+            <label>Запрос для чата Codex<textarea id="assistant-request" rows="4" readonly></textarea></label>
+            <button id="copy-assistant-request" type="button" class="secondary">Скопировать запрос</button>
+          </div>
+          <label id="retry-feedback-option" hidden>Сообщение для Codex при повторе
+            <textarea id="retry-feedback" rows="3" maxlength="2000" placeholder="Например, что проверить в упавшем этапе"></textarea>
+          </label>
+          <label id="retry-native-approval-option" hidden><input type="checkbox" id="retry-native-approval"> Разрешить AnyLab запускать модели этой сборки в настольном AnyLogic</label>
+          <div id="controls" hidden>
+            <button id="stop" type="button" class="secondary" hidden>Остановить сборку</button>
+            <button id="resume" type="button" class="secondary">Продолжить сборку</button>
+            <button id="refresh-cashier" type="button" class="secondary" hidden>Обновить предпросмотр 6.2</button>
+            <button id="download" type="button">Скачать ZIP</button>
+            <button id="delete-job" type="button" class="danger" hidden>Удалить сборку</button>
+          </div>
+        </section>
+        <section id="codex-transcript" class="transcript" hidden>
+          <div class="section-heading">
+            <h2>Сообщения Codex</h2>
+            <span id="codex-transcript-state" class="quiet"></span>
+          </div>
+          <p id="codex-transcript-empty" class="quiet">Сообщения появятся во время работы Codex.</p>
+          <ol id="codex-messages" aria-label="Последние сообщения Codex" tabindex="0"></ol>
+        </section>
+        <section id="photos" hidden><h2>Кадры проверки</h2><div id="photo-list"></div></section>
+      </div>
+    </div>
+  </main>
+  <dialog id="remove-dialog">
+    <form method="dialog">
+      <h2>Удалить сборку?</h2>
+      <p>Будут удалены её модели, результаты и готовый ZIP.</p>
+      <div class="actions">
+        <button class="secondary" autofocus>Оставить</button>
+        <button type="button" class="danger" id="confirm-remove">Удалить</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

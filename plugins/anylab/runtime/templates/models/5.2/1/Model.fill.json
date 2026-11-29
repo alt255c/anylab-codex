@@ -1,0 +1,18 @@
+{
+  "spec": {
+    "parameters": {
+      "Main.ИнтенсивностьПрибытия": 10.0
+    }
+  },
+  "block_code": {},
+  "experiments": [
+    {
+      "name": "Simulation",
+      "type": "SimulationExperiment"
+    },
+    {
+      "name": "Capacity",
+      "type": "ParamVariationExperiment"
+    }
+  ]
+}
