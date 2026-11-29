@@ -92,7 +92,8 @@ def apply_metro_preset(main, part, config, editor, runtime, model_folder):
     scene = child(levels[0], "Presentation")
     station = config["metro_station"]
     mall = config["mall"]
-    station_label = config["station"] or STATIONS[station]
+    options=config.get("addon_options",{})
+    station_label = options.get("sign",{}).get("text") or config["station"] or STATIONS[station]
     show_name = station != "generic" or bool(config["station"]) or "sign" in config["addons"]
     colors={key:value[1:] for key,value in config["colors"].items()}
     _, reference = load(runtime / "templates/models/4.2/1/Model.alp")
@@ -153,11 +154,16 @@ def apply_metro_preset(main, part, config, editor, runtime, model_folder):
         glass="83AEB6"
     floor=colors.get("mall_floor",floor)
     glass=colors.get("mall_facade",glass)
+    if "color" in options.get("zones",{}):
+        floor=options["zones"]["color"][1:]
+    if "color" in options.get("glass",{}):
+        glass=options["glass"]["color"][1:]
+    alpha=round(255*options.get("glass",{}).get("opacity",57)/100)
     for level in levels:
         for shape in children(child(level,"Presentation"),"Rectangle"):
             name=field(shape,"Name")
             if name.startswith("glass"):
-                put(shape,"FillColor",color(glass) if opaque else str(int("92"+glass,16)-2**32))
+                put(shape,"FillColor",color(glass) if opaque else str((alpha<<24)+int(glass,16)-2**32))
                 put(shape,"FillMaterial","null")
             elif name.startswith("rectangle") and name[9:].isdigit():
                 put(shape,"FillColor",color(trim if name in {"rectangle4","rectangle5","rectangle6","rectangle7"} else floor))

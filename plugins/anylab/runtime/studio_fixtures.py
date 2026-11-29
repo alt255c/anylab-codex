@@ -1,6 +1,10 @@
 """Optional scenery placed off the process and road networks."""
 
 FACTORY = {
+    "safety": [(263+32*i,307,18,3,1,.2,"E7BB5C") for i in range(8)],
+    "cabinet": [(530,21,38,15,0,22,"365A62"),(529,20,40,17,22,2,"ADC2BE")],
+    "beacons": [(x,28,4,4,0,15,"39484D") for x in (192,602)]
+               + [(x-1,27,6,6,15,3,"E8AE50") for x in (192,602)],
     "display": [(24,44,45,12,0,20,"50775F"),(25,45,43,10,20,1,"B3D1B4")],
     "storage": [(88,y,38,13,0,36,"596D65") for y in (25,48,71)],
     "lights": [(x,25,3,3,0,40,"42515A") for x in (174,260,360)]
@@ -24,24 +28,42 @@ FORECOURT = {
     "accessible": [(29,620,28,2,.15,.1,"75ACE0"),(29,636,28,2,.15,.1,"75ACE0")],
 }
 
+PRIMARY = {"lights":"F1DBA4","beacons":"E8AE50","cabinet":"365A62","display":"50775F",
+           "inspection":"587084","lighting":"FAE3AB","price_board":"568E79","charger":"3A7C83"}
 
-def place(catalog, fixture, addons):
+
+def place(catalog, fixture, addons, options):
     for name, shapes in catalog.items():
         if name in addons:
+            settings=options.get(name,{})
+            tint=settings.get("color")
+            count=settings.get("count")
+            if count is not None:
+                if name in {"lighting","lights","beacons"}:
+                    half=len(shapes)//2
+                    shapes=shapes[:count]+shapes[half:half+count]
+                else:
+                    shapes=shapes[:count]
             for index, shape in enumerate(shapes):
+                if tint and (name not in PRIMARY or shape[-1]==PRIMARY[name]):
+                    shape=(*shape[:-1],tint[1:])
                 fixture(f"anylab_{name}_{index}",*shape)
 
 
-def decorate_forecourt(fixture, addons):
-    place(FORECOURT,fixture,addons)
+def decorate_forecourt(fixture, addons, options):
+    place(FORECOURT,fixture,addons,options)
 
 
-def decorate_factory(main, fixture, addons):
-    place(FACTORY,fixture,addons)
-    if "staff_caps" not in addons:
-        return
+def decorate_factory(main, fixture, addons, options):
     from bridge.anylogic import field, put
     from models import child
+    place(FACTORY,fixture,addons,options)
+    speed=options.get("transfer",{}).get("speed")
+    if speed is not None and any(field(table,"Name")=="loadingTransfer" for table in main.getElementsByTagName("Turntable")):
+        put(main,"StartupCode",field(main,"StartupCode")+
+            f"\nloadingTransfer.setRotationSpeed({speed}, DEG_PER_SECOND);\n")
+    if "staff_caps" not in addons:
+        return
     for figure in main.getElementsByTagName("Figure3D"):
         name=field(figure,"Name").lower()
         resource=child(figure,"ResourceReference")
@@ -50,5 +72,6 @@ def decorate_factory(main, fixture, addons):
             continue
         for mapping in figure.getElementsByTagName("ColorMapping"):
             if field(mapping,"Name") == "jumpsuit":
-                put(mapping,"Color",str(0x397F58-2**24))
+                tint=options.get("staff_caps",{}).get("color","#397F58")
+                put(mapping,"Color",str(int(tint[1:],16)-2**24))
                 break

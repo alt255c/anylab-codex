@@ -35,7 +35,7 @@ LABS = {
           "addons": {"wall": "Стена цеха", "transfer": "Поворотный стол (5.2)", "show_sign": "Показывать вывеску",
                      "safety": "Разметка у оборудования", "cabinet": "Шкаф инструмента", "beacons": "Сигнальные тумбы",
                      "display":"Витрина деталей","storage":"Стеллажи","lights":"Рабочие светильники",
-                     "staff_caps":"Зелёная форма работников","inspection":"Стол контроля","bins":"Сортировочные контейнеры",
+                     "staff_caps":"Форма работников","inspection":"Стол контроля","bins":"Сортировочные контейнеры",
                      "lockers":"Шкафчики смены","guard":"Ограждение рабочей зоны"},
           "tasks": ["5.1", "5.2"], "fields": {"sign": "Вывеска цеха"},
           "choices": {"layout": {"extended_offset": "Конвейер со смещением", "compact_straight": "Прямой конвейер", "smooth_s": "Плавный изгиб"},
@@ -93,8 +93,8 @@ def make_models(config, directory, note):
         source = Path(task["models"][0]["model"])
         if lab == "5":
             scene = {"theme": config["template"], "wall": "outside" if "wall" in config["addons"] else "none"}
-            if config["sign"] and "show_sign" in config["addons"]:
-                scene["sign"] = config["sign"]
+            if "show_sign" in config["addons"]:
+                scene["sign"] = config.get("addon_options",{}).get("show_sign",{}).get("text") or config["sign"] or "ЦЕХ УПАКОВКИ"
             if config.get("composition")=="luxury":
                 scene["label"]="LUXURY"
             if config["colors"]:
@@ -124,7 +124,26 @@ def decorate(path, key, config):
     scene = child(main, "Presentation/Level/Presentation")
     editor = LineEditor(doc, model, main)
     addons=config["addons"]
+    options=config.get("addon_options",{})
     rectangles=by_name(scene,"Rectangle")
+
+    def tint(addon, default):
+        return options.get(addon,{}).get("color","#"+default)[1:]
+
+    def count(addon, default):
+        return options.get(addon,{}).get("count",default)
+
+    def style_text(shape, addon):
+        settings=options.get(addon,{})
+        if "color" in settings:
+            put(shape,"Color",rgb(settings["color"][1:]))
+        if "size" in settings:
+            font=child(shape,"Font")
+            if font is not None:
+                if font.hasAttribute("Size"):
+                    font.setAttribute("Size",str(settings["size"]))
+                else:
+                    put(font,"Size",str(settings["size"]))
 
     def fixture(name,x,y,width,height,z,depth,tint):
         shape=editor.clone(rectangles["rectangle3"],name)
@@ -137,38 +156,35 @@ def decorate(path, key, config):
         backgrounds={"contrast":"E8F0F3","warm":"EFE3D4","cool":"DBE8EC"}
         if config["template"] in backgrounds:
             put(main,"SceneBackgroundColor",rgb(backgrounds[config["template"]]))
-        if "zones" in config["addons"] and key == "4.2":
-            for name, tint in (("rectangle2","E0CBB4"),("rectangle3","ECE3D1"),("glass","789C9F")):
-                put(by_name(scene,"Rectangle")[name],"FillColor",rgb(tint))
+        apply_metro_preset(main,key,config,editor,Path(__file__).parent,path.parent)
         if "walls" in addons:
             for wall in main.getElementsByTagName("Wall"):
-                if child(wall,"Color") is not None:
-                    put(wall,"Color",rgb("668F95"))
-        if "glass" in addons and key=="4.2":
-            for rectangle in main.getElementsByTagName("Rectangle"):
-                if field(rectangle,"Name").startswith("glass"):
-                    put(rectangle,"FillMaterial","null")
-                    put(rectangle,"FillColor",rgb("83AEB6"))
-        apply_metro_preset(main,key,config,editor,Path(__file__).parent,path.parent)
+                put(wall,"LineColor",rgb(tint("walls","668F95")))
+                put(wall,"LineMaterial","null")
+                if "height" in options.get("walls",{}):
+                    put(wall,"ZHeight",str(options["walls"]["height"]))
+        if "sign" in addons:
+            for name in ("metroNameLeft","metroNameRight"):
+                style_text(by_name(scene,"Text")[name],"sign")
         if "guides" in addons:
-            add_label(scene,editor,Path(__file__).parent,"anylabGateGuide",490,780,"ДОСМОТР")
-            add_label(scene,editor,Path(__file__).parent,"anylabEntryGuide",750,1050,"ТУРНИКЕТЫ")
+            labels=options.get("guides",{})
+            for name,x,y,field_name,default in (("anylabGateGuide",490,780,"gate","ДОСМОТР"),
+                                                 ("anylabEntryGuide",750,1050,"entry","ТУРНИКЕТЫ")):
+                add_label(scene,editor,Path(__file__).parent,name,x,y,labels.get(field_name,default))
+                style_text(by_name(scene,"Text")[name],"guides")
         configure_metro_grid(model,key)
         from bridge.metro_charts import compact_metro_charts
         compact_metro_charts(model)
     elif key.startswith("5"):
         from studio_fixtures import decorate_factory
-        decorate_factory(main, fixture, addons)
-        if "safety" in addons:
-            for i in range(8):
-                fixture(f"anylabSafety{i}",263+32*i,307,18,3,1,.2,"E7BB5C")
-        if "cabinet" in addons:
-            fixture("anylabToolCabinet",530,21,38,15,0,22,"365A62")
-            fixture("anylabToolCounter",529,20,40,17,22,2,"ADC2BE")
-        if "beacons" in addons:
-            for i,x in enumerate((192,602)):
-                fixture(f"anylabBeaconPost{i}",x,28,4,4,0,15,"39484D")
-                fixture(f"anylabBeacon{i}",x-1,27,6,6,15,3,"E8AE50")
+        decorate_factory(main,fixture,addons,options)
+        for shape in main.getElementsByTagName("Text"):
+            if field(shape,"Name")=="sceneSign":
+                style_text(shape,"show_sign")
+        if "color" in options.get("wall",{}):
+            for shape in main.getElementsByTagName("Rectangle"):
+                if field(shape,"Name").startswith("sceneMasonry"):
+                    put(shape,"FillColor",rgb(tint("wall","A75843")))
     else:
         from station_layout import fix_station_layout
         fix_station_layout(doc,model,main)
@@ -178,7 +194,7 @@ def decorate(path, key, config):
             if event is not None:
                 put(event,"Action","")
         from studio_fixtures import decorate_forecourt
-        decorate_forecourt(fixture,addons)
+        decorate_forecourt(fixture,addons,options)
         if config.get("car_colors"):
             decorate_station_car_colors(model,main,scene,config["car_colors"])
         palettes={"teal":("278579","254F54"),"graphite":("47565D","293A44"),"sand":("D9CCAA","82785F")}
@@ -201,35 +217,37 @@ def decorate(path, key, config):
 
         if "rest" in config["addons"]:
             fixture("anylabRestPad",105,520,82,66,0,1,"A5B3A8")
-            for i,y in enumerate((532,561)):
+            for i,y in enumerate((532,561)[:count("rest",2)]):
                 fixture(f"anylabBenchBase{i}",114,y,34,6,1,4,"405851")
-                fixture(f"anylabBench{i}",114,y,34,6,5,1.5,"BB996C")
+                fixture(f"anylabBench{i}",114,y,34,6,5,1.5,tint("rest","BB996C"))
         if "shop" in config["addons"] and key == "6.2":
-            for i,y in enumerate((344,389,430)):
-                fixture(f"anylabShelf{i}",318,y,7,8,1.1,8,"385B52")
+            for i,y in enumerate((344,389,430)[:count("shop",3)]):
+                fixture(f"anylabShelf{i}",318,y,7,8,1.1,8,tint("shop","385B52"))
                 fixture(f"anylabDisplay{i}",318,y,7,8,9.1,3,"D3B491")
         if "parking" in addons:
             fixture("anylabParking",10,584,116,53,0,.1,"424F54")
-            for i in range(5):
-                fixture(f"anylabParkingLine{i}",17+24*i,592,1.5,35,.12,.08,"E4E2C9")
+            for i in range(count("parking",4)+1):
+                fixture(f"anylabParkingLine{i}",17+24*i,592,1.5,35,.12,.08,tint("parking","E4E2C9"))
         if "planters" in addons:
-            for i,y in enumerate((422,453,484)):
-                fixture(f"anylabPlanter{i}",12,y,8,8,.7,4,"826A55")
+            for i,y in enumerate((422,453,484)[:count("planters",3)]):
+                fixture(f"anylabPlanter{i}",12,y,8,8,.7,4,tint("planters","826A55"))
                 fixture(f"anylabPlant{i}",13,y+1,6,6,4.7,4,"668B69")
         if "coffee" in addons and key=="6.2":
-            fixture("anylabCoffeeCounter",297,460,11,7,1,8,"43645B")
+            fixture("anylabCoffeeCounter",297,460,11,7,1,8,tint("coffee","43645B"))
             fixture("anylabCupStack",301,462,3,3,9,3,"E3CFAD")
-        if "show_sign" in addons and config["sign"]:
-            put(by_name(scene,"Text")["labTheme"],"Text",config["sign"])
+        if "show_sign" in addons:
+            sign=by_name(scene,"Text")["labTheme"]
+            put(sign,"Text",options.get("show_sign",{}).get("text") or config["sign"] or "АЗС")
+            style_text(sign,"show_sign")
         if "fir_trees" in addons:
-            add_fir_trees(path, doc, model, scene, editor)
+            add_fir_trees(path,doc,model,scene,editor,options.get("fir_trees",{}))
         author=by_name(scene,"Text").get("labAuthor")
         if author is not None:
             put(author,"Text",f"{config['student']} · {config['group']} · ЛР{key}")
     path.write_bytes(doc.toxml(encoding="utf-8"))
 
 
-def add_fir_trees(path,doc,model,scene,editor):
+def add_fir_trees(path,doc,model,scene,editor,settings):
     templates=Path(__file__).with_name("templates")
     prototype=minidom.parse(str(templates/"presentation"/"station-tree.xml")).documentElement
     mesh="3d/tree_1.dae"
@@ -246,12 +264,16 @@ def add_fir_trees(path,doc,model,scene,editor):
         target.parent.mkdir(exist_ok=True)
         shutil.copyfile(templates/"models"/"6.2"/"1"/mesh,target)
 
-    for index,(x,y,scale) in enumerate(((48,236,.45),(92,312,.55),(53,364,.42),(774,241,.46),(835,251,.51))):
+    points=((48,236,.45),(92,312,.55),(53,364,.42),(774,241,.46),(835,251,.51))
+    for index,(x,y,scale) in enumerate(points[:settings.get("count",5)]):
         shape=editor.clone(prototype,f"anylabFirTree{index}")
         for axis,coordinate in (("X",x),("Y",y)):
             for position in direct(shape,axis):
                 position.firstChild.data=str(coordinate)
-        put(shape,"Scale",str(scale))
+        put(shape,"Scale",str(scale*settings.get("scale",100)/100))
+        if "color" in settings:
+            mapping=by_name(child(shape,"ColorTable"),"ColorMapping")["MA_Color_C18"]
+            put(mapping,"Color",rgb(settings["color"][1:]))
         put(child(shape,"ResourceReference"),"PackageName",field(model,"JavaPackageName"))
         scene.appendChild(shape)
 

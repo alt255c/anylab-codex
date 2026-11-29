@@ -145,6 +145,8 @@ form.addEventListener("invalid", event => {
   if (event.target !== form.querySelector(":invalid")) return;
   const panel = event.target.closest("[data-settings-panel]");
   if (panel) switchSettings(panel.dataset.settingsPanel);
+  const details = event.target.closest("details");
+  if (details) details.open = true;
 }, true);
 let previewedJob;
 let pollTimer;
@@ -286,7 +288,7 @@ async function openJob(id) {
   document.querySelector("#job-progress").hidden = true;
   assistantPanel.hidden = true;
   retryFeedback.value = "";
-  retryNativeApproval.checked = false;
+  retryNativeApproval.checked = true;
   document.querySelector("#retry-feedback-option").hidden = true;
   document.querySelector("#retry-native-approval-option").hidden = true;
   if (id) await poll();
@@ -314,6 +316,71 @@ function setRunning(value) {
   for (const button of submitButtons) button.disabled = value;
 }
 
+const addonDrafts = new Map();
+
+function renderAddons(item, lab) {
+  const container = document.querySelector("#addons");
+  container.replaceChildren();
+  if (!item.addon_groups) return;
+  if (!addonDrafts.has(lab)) addonDrafts.set(lab, {});
+  const drafts = addonDrafts.get(lab);
+  for (const [group, keys] of Object.entries(item.addon_groups)) {
+    const category = document.createElement("fieldset");
+    category.className = "addon-group";
+    const title = document.createElement("legend");
+    title.textContent = group;
+    const list = document.createElement("div");
+    list.className = "addon-list";
+    category.append(title, list);
+    for (const key of keys) {
+      const card = document.createElement("div");
+      card.className = "addon-card";
+      const label = document.createElement("label");
+      label.className = "addon-toggle";
+      const toggle = document.createElement("input");
+      Object.assign(toggle, {type: "checkbox", name: "addons", value: key});
+      toggle.checked = drafts[key]?.enabled ?? false;
+      label.append(toggle, document.createTextNode(item.addons[key]));
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Настроить";
+      summary.setAttribute("aria-label", "Настроить " + item.addons[key]);
+      const fields = document.createElement("fieldset");
+      fields.className = "fields addon-fields";
+      for (const [setting, spec] of Object.entries(item.addon_fields[key])) {
+        const field = document.createElement("label");
+        field.textContent = spec.label;
+        const input = document.createElement("input");
+        input.type = spec.type === "integer" ? "number" : spec.type;
+        input.value = drafts[key]?.values?.[setting] ?? spec.default;
+        if (spec.type === "integer") Object.assign(input, {min: spec.min, max: spec.max, step: 1, required: true});
+        if (spec.type === "text") {
+          input.maxLength = spec.max;
+          if (setting === "text") input.placeholder = lab === "4" ? "Название станции" : "Текст компоновки";
+        }
+        input.addEventListener("change", () => {
+          const entry = drafts[key] ??= {enabled: toggle.checked, values: {}};
+          entry.values[setting] = spec.type === "integer" ? input.valueAsNumber : input.value;
+        });
+        field.append(input);
+        fields.append(field);
+      }
+      function sync() {
+        (drafts[key] ??= {values: {}}).enabled = toggle.checked;
+        if (!toggle.checked) details.open = false;
+        details.hidden = !toggle.checked;
+        fields.disabled = !toggle.checked;
+      }
+      toggle.addEventListener("change", sync);
+      sync();
+      details.append(summary, fields);
+      card.append(label, details);
+      list.append(card);
+    }
+    container.append(category);
+  }
+}
+
 function selectLab(lab) {
   selected = lab;
   const item = catalog[lab];
@@ -321,11 +388,6 @@ function selectLab(lab) {
   document.querySelector("#lab-context").textContent = "Лабораторная №" + lab;
   document.querySelector("#lab-heading").textContent = item.title;
   form.querySelector('[data-settings="scene"]').textContent = early ? "Задание" : "Сцена";
-  const approval = early && !!codexOptions;
-  document.querySelector("#native-approval-option").hidden = !approval;
-  nativeApproval.required = approval;
-  nativeApproval.disabled = !approval;
-  nativeApproval.checked = false;
   form.elements.hold.disabled = early || lab === "6";
   document.querySelector("#hold-option").hidden = form.elements.hold.disabled;
   document.querySelector("#metro-hint").hidden = lab !== "4";
@@ -339,20 +401,19 @@ function selectLab(lab) {
   for (const button of document.querySelectorAll("#labs button")) {
     button.setAttribute("aria-current", String(button.dataset.lab === lab));
   }
-  for (const [name, type, choices] of [["templates", "radio", item.templates], ["addons", "checkbox", item.addons]]) {
-    const group = document.getElementById(name);
-    group.replaceChildren();
-    for (const [value, text] of Object.entries(choices)) {
+  const group = document.querySelector("#templates");
+  group.replaceChildren();
+  for (const [value, text] of Object.entries(item.templates)) {
       const label = document.createElement("label");
       const input = document.createElement("input");
-      input.type = type;
-      input.name = name === "templates" ? "template" : "addons";
+      input.type = "radio";
+      input.name = "template";
       input.value = value;
-      input.checked = type === "radio" && group.children.length === 0;
+      input.checked = group.children.length === 0;
       label.append(input, document.createTextNode(text));
       group.append(label);
-    }
   }
+  renderAddons(item,lab);
   const details = document.querySelector("#details");
   details.replaceChildren();
   const carPanel = document.querySelector("#car-colors");
@@ -397,6 +458,7 @@ function selectLab(lab) {
     details.append(label);
   }
   for (const [name, title] of Object.entries(item.fields)) {
+    if (name === "sign") continue;
     const label = document.createElement("label");
     label.textContent = title;
     const input = document.createElement("input");
@@ -519,6 +581,14 @@ form.addEventListener("submit", async event => {
   if (running) return;
   const errorMessage = document.querySelector("#setup-error");
   errorMessage.hidden = true;
+  const mode = event.submitter?.value || "full";
+  if (!nativeApproval.checked && mode !== "prepare") {
+    switchSettings("codex");
+    errorMessage.textContent = "Для этого режима нужен запуск настольного AnyLogic.";
+    errorMessage.hidden = false;
+    nativeApproval.focus();
+    return;
+  }
   setRunning(true);
   document.querySelector("#controls").hidden = true;
   document.querySelector("#photos").hidden = true;
@@ -529,6 +599,9 @@ form.addEventListener("submit", async event => {
     config.lab = selected;
     Object.assign(config, window.videoEditor.config());
     config.addons = formData.getAll("addons");
+    config.addon_options = Object.fromEntries(config.addons
+      .map(key => [key, addonDrafts.get(selected)?.[key]?.values ?? {}])
+      .filter(([, values]) => Object.keys(values).length));
     config.seed = Number(config.seed);
     config.hold = Number(config.hold ?? 0);
     config.speed = Number(config.speed ?? 0);
@@ -552,8 +625,7 @@ form.addEventListener("submit", async event => {
         reader.readAsDataURL(file);
       });
     }
-    const response = await api("/api/jobs", {config, mode: event.submitter?.value || "full",
-                                            native_approval: !nativeApproval.disabled && nativeApproval.checked});
+    const response = await api("/api/jobs", {config, mode, native_approval: nativeApproval.checked});
     const {id} = await response.json();
     switchView("builds");
     await openJob(id);

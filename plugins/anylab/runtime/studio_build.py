@@ -87,6 +87,10 @@ def config_from(raw):
     if not isinstance(addons, list) or any(not isinstance(a,str) or a not in preset["addons"] for a in addons):
         raise ValueError("Выберите дополнения из каталога")
     config.update(template=template,addons=list(dict.fromkeys(addons)))
+    from studio_addons import normalize as normalize_addons
+    addon_options=normalize_addons(lab,raw.get("addon_options",{}),config["addons"])
+    if int(lab)>=4:
+        config["addon_options"]=addon_options
     config["composition"]=composition
     if lab=="6":
         tanker=raw.get("tanker",True)
@@ -174,9 +178,11 @@ def camera_plan(model_path, part, hold):
 
 
 def catalog():
+    from studio_addons import FIELDS, GROUPS
     from studio_video_editor import editor_catalog
     return {lab:{**preset,"variants":variants_for(lab),
-                 **({"video_editor":editor_catalog(preset["tasks"])} if int(lab)>=4 else {})} for lab,preset in LABS.items()}
+                 **({"video_editor":editor_catalog(preset["tasks"]), "addon_groups":GROUPS[lab],
+                     "addon_fields":FIELDS[lab]} if int(lab)>=4 else {})} for lab,preset in LABS.items()}
 
 
 def save_json(path, data):
@@ -622,6 +628,8 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
         previous.setdefault("speed",0)
         previous.setdefault("idea","")
         previous.setdefault("codex",{})
+        if "addon_options" in config:
+            previous.setdefault("addon_options",{})
         if config["lab"]=="4":
             previous.setdefault("metro_station","generic")
             previous.setdefault("mall","atrium")

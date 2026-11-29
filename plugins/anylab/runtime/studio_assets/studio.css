@@ -140,6 +140,14 @@ h2 { color: #e6edf3; letter-spacing: -.015em; }
 .video-trigger { margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .video-trigger legend { margin: 0; padding: 0 6px; color: #b6e8c5; }
 .video-actions { margin-top: 12px; }
+.addon-group { border: 1px solid var(--border); border-radius: 9px; margin: 12px 0; padding: 10px; }
+.addon-group legend { padding-inline: 7px; color: #b6e8c5; margin: 0; }
+.addon-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); align-items: start; gap: 7px; }
+.addon-card { min-width: 0; border: 1px solid var(--border); border-radius: 7px; background: #101720; }
+.addon-card:has(.addon-toggle input:checked) { border-color: #426953; }
+.addon-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px; }
+.addon-card summary { cursor: pointer; color: #b7d8c0; font-size: .875rem; padding: 1px 8px 7px; }
+.addon-fields { margin: 0; padding: 4px 8px; grid-template-columns: 1fr; }
 @media (max-width: 500px) { .settings-nav { flex-wrap: wrap; } }
 
 /* Workbench layout */

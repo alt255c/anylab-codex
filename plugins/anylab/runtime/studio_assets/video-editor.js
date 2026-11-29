@@ -256,11 +256,12 @@ window.videoEditor = (() => {
     const form = pick("#config");
     for (const choice of form.querySelectorAll('[name="template"],[name="addons"]')) {
       choice.checked = choice.name === "template" ? preset.template === choice.value : preset.addons.includes(choice.value);
+      if (choice.name === "addons") choice.dispatchEvent(new Event("change"));
     }
     for (const key of ["component", "layout", "sign"]) {
       if (form.elements[key]) form.elements[key].value = preset[key] ?? "";
     }
-    for (const color of form.querySelectorAll('input[type="color"]')) {
+    for (const color of form.querySelectorAll('input[type="color"][name^="color-"]')) {
       const value = preset.colors?.[color.name.slice(6)];
       color.value = value ?? color.defaultValue;
       if (value) color.dataset.changed = "true";
