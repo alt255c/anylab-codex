@@ -199,8 +199,8 @@ def decorate(path, key, config):
             decorate_station_car_colors(model,main,scene,config["car_colors"])
         palettes={"teal":("278579","254F54"),"graphite":("47565D","293A44"),"sand":("D9CCAA","82785F")}
         if config["template"] in palettes:
-            for name,tint in zip(("rectangle23","rectangle4"),palettes[config["template"]]):
-                put(rectangles[name],"FillColor",rgb(tint))
+            for name,palette_color in zip(("rectangle23","rectangle4"),palettes[config["template"]]):
+                put(rectangles[name],"FillColor",rgb(palette_color))
                 put(rectangles[name],"FillMaterial","null")
 
         for name,shape in rectangles.items():

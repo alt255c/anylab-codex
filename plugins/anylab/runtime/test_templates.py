@@ -72,6 +72,26 @@ class TemplateIntegrity(unittest.TestCase):
         self.assertEqual(len(set(colors)),3)
         self.assertNotIn("refreshCargo",xml)
 
+    def test_station_composition_keeps_custom_addon_colors(self):
+        from tempfile import TemporaryDirectory
+        from shutil import copyfile
+        from studio_build import config_from
+        from studio_presets import decorate, rgb
+
+        config=config_from({"lab":"6","student":"Тест","group":"Тест","composition":"roadside",
+                            "addon_options":{"rest":{"color":"#123456"},"shop":{"color":"#456789"}}})
+        with TemporaryDirectory() as scratch:
+            for task in ("6.1","6.2"):
+                with self.subTest(task=task):
+                    target=Path(scratch)/f"{task}.alp"
+                    copyfile(ROOT/CATALOG["6"]["models"][task][0]["file"],target)
+                    decorate(target,task,config)
+                    shapes={n.findtext("Name"):n for n in ET.parse(target).findall(".//Rectangle")}
+                    self.assertEqual(shapes["rectangle23"].findtext("FillColor"),rgb("D9CCAA"))
+                    self.assertEqual(shapes["anylabBench0"].findtext("FillColor"),rgb("123456"))
+                    if task=="6.2":
+                        self.assertEqual(shapes["anylabShelf0"].findtext("FillColor"),rgb("456789"))
+
     def test_compact_geometry_and_palette_change_the_actual_project(self):
         from projects import installation
         if installation() is None:self.skipTest("AnyLogic installation required")
