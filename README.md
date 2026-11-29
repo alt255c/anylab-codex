@@ -16,7 +16,7 @@ AnyLab Studio готовит модели AnyLogic по лабораторным
 
 ```powershell
 codex login status
-py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.5/plugins/anylab/runtime/requirements.txt
+py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.6/plugins/anylab/runtime/requirements.txt
 codex plugin marketplace add alt255c/anylab-codex
 codex plugin add anylab@anylab-marketplace
 ```
@@ -131,6 +131,8 @@ py -3 plugins/anylab/runtime/studio_web.py --output "$PWD/Сборки AnyLab"
 ## Ход сборки
 
 В разделе **«Сборки»** видны завершённые этапы, текущий прогресс и сообщения Codex CLI. Здесь можно вернуться к сохранённой сборке или повторить конкретный этап, например запись видео или экспорт отчёта. **«Остановить сборку»** завершает процессы выбранной задачи.
+
+В карточке **«Настройки сборки»** отображаются параметры именно выбранной записи из истории. В ней видны вариант и данные отчёта, компоновка, цвета, дополнения с выбранными параметрами, скорость, собственные этапы записи и триггеры, а также настройки Codex и разрешение запуска AnyLogic.
 
 При продолжении экспериментов 4.2 Studio использует сохранённые строки измерений и рассчитывает оставшиеся комбинации. Если потребуется доработка через чат, нажмите **«Скопировать запрос»**, вставьте его в Codex и после выполнения откройте ту же сборку.
 

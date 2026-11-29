@@ -286,6 +286,7 @@ async function openJob(id) {
   document.querySelector("#photos").hidden = true;
   document.querySelector("#controls").hidden = true;
   document.querySelector("#job-progress").hidden = true;
+  window.jobSettings.clear();
   assistantPanel.hidden = true;
   retryFeedback.value = "";
   retryNativeApproval.checked = true;
@@ -514,6 +515,7 @@ async function poll() {
     codex.fast ? "С ускорением" : "Обычный режим",
   ].join(" · ");
   showProgress(status);
+  window.jobSettings.render(status, catalog, codexOptions);
   showTranscript(status);
   assistantPanel.hidden = status.state !== "assistant_required";
   assistantRequest.value = status.assistant_request ?? "";
@@ -618,6 +620,7 @@ form.addEventListener("submit", async event => {
     delete config.photoFile;
     if (file?.size) {
       if (file.size > 2097152) throw new Error("Фото должно быть не больше 2 МБ");
+      config.photo_name = file.name;
       config.photo = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = reject;

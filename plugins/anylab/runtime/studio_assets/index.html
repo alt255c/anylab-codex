@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/studio.css">
   <script src="/studio.js" defer></script>
   <script src="/video-editor.js" defer></script>
+  <script src="/job-settings.js" defer></script>
 </head>
 <body>
   <canvas class="activity-grid" id="activity-grid" aria-hidden="true"></canvas>
@@ -139,6 +140,12 @@
             <button id="download" type="button">Скачать ZIP</button>
             <button id="delete-job" type="button" class="danger" hidden>Удалить сборку</button>
           </div>
+        </section>
+        <section id="job-settings" hidden>
+          <details id="job-settings-details">
+            <summary><h2>Настройки сборки</h2></summary>
+            <div id="job-settings-content"></div>
+          </details>
         </section>
         <section id="codex-transcript" class="transcript" hidden>
           <div class="section-heading">

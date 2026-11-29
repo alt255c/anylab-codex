@@ -140,6 +140,9 @@ def config_from(raw):
     config["photo"]=photo
     if photo:
         photo_image(photo)
+        filename=raw.get("photo_name","")
+        if isinstance(filename,str) and filename.isprintable() and len(filename)<=255 and not any(c in filename for c in "/\\"):
+            config["photo_name"]=filename
     return config
 
 

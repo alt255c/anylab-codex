@@ -179,9 +179,11 @@ class Jobs:
                   and not any(step["state"] in {"failed","paused"} for step in steps)):
                 next_step["state"]="failed" if status["state"] in {"error","assistant_required"} else "paused"
         result.pop("retry",None)
+        result["mode"]=mode
         result["retry_feedback"]=early and recorded.get("archive",{}).get("state")!="active"
         result["needs_native_approval"]=early and status.get("native_approval") is not True
         result["steps"]=steps
+        result["has_report_photo"]=bool(config.get("photo"))
         result["config"]={key:value for key,value in config.items() if key!="photo"}
         return result
 
@@ -378,7 +380,8 @@ def handler(jobs, token, authority):
                 return
             assets={"/":("index.html","text/html"),"/studio.css":("studio.css","text/css"),
                     "/studio.js":("studio.js","text/javascript"),
-                    "/video-editor.js":("video-editor.js","text/javascript")}
+                    "/video-editor.js":("video-editor.js","text/javascript"),
+                    "/job-settings.js":("job-settings.js","text/javascript")}
             if path in assets:
                 name,mime=assets[path]
                 data=(ASSETS/name).read_bytes().replace(b"__ANYLAB_TOKEN__",token.encode())

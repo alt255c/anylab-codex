@@ -140,6 +140,22 @@ h2 { color: #e6edf3; letter-spacing: -.015em; }
 .video-trigger { margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .video-trigger legend { margin: 0; padding: 0 6px; color: #b6e8c5; }
 .video-actions { margin-top: 12px; }
+#job-settings summary { cursor: pointer; }
+#job-settings summary h2 { display: inline; }
+#job-settings-content { display: grid; gap: 15px; margin-top: 15px; }
+#job-settings-content h3 { margin: 0 0 8px; font-size: .97rem; color: #b6e8c5; }
+.saved-settings { display: grid; gap: 0 16px; grid-template-columns: minmax(135px,1fr) minmax(0,2fr); margin: 0; }
+.saved-settings > * { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.saved-settings dt { color: #aab8c6; }
+.saved-settings dd { margin: 0; white-space: pre-wrap; }
+.saved-settings .setting-color { display: inline-block; width: .85em; height: .85em; margin-right: .4em; border: 1px solid #ffffff59; border-radius: 3px; }
+#job-settings-content ul, #job-settings-content ol { margin: 4px 0; padding-left: 20px; }
+.saved-route { border: 1px solid var(--border); border-radius: 7px; margin: 5px 0; padding: 7px 10px; }
+.saved-route li { margin: 6px 0; }
+@media (max-width: 550px) {
+  .saved-settings { grid-template-columns: minmax(0,1fr); }
+  .saved-settings dt { border: 0; padding-bottom: 0; }
+}
 .addon-group { border: 1px solid var(--border); border-radius: 9px; margin: 12px 0; padding: 10px; }
 .addon-group legend { padding-inline: 7px; color: #b6e8c5; margin: 0; }
 .addon-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); align-items: start; gap: 7px; }
