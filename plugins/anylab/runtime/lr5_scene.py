@@ -4,6 +4,7 @@ import re
 
 from bridge.anylogic import field, put
 from models import anchors, child, children, route_curve, set_points, xyz
+from studio_catalog import PARTS
 
 THEMES = {
     "classic": ("#19B6B0", "#F28A3C", "#2457CC", "#F28A3C", "#FFF1CF", None),
@@ -222,6 +223,7 @@ def novelty_component(carton, shapes, component):
     visible=field(elements["component3D"],"VisibleCode")
     base="(cargoRole==1 ? 0 : (isManuallyAdded ? 2 : 8))"
     primary="#F3E3C7" if component=="coffee" else "#D48A54"
+    catalog_part=PARTS.get(component)
 
     def piece(prototype,name,mode,x,y,z,tint,**dimensions):
         node=shapes.clone(prototype,name,X=x,Y=y,Z=z,DrawMode=mode,VisibleCode=visible,
@@ -239,13 +241,46 @@ def novelty_component(carton, shapes, component):
 
     for mode,suffix in (("SHAPE_DRAW_2D","2D"),("SHAPE_DRAW_3D","3D")):
         flat=suffix=="2D"
-        if component=="coffee":
+        if catalog_part:
+            _,color,kind=catalog_part
+            primary="#"+color
+            z=28 if flat else 0
+            if kind in {"bar","tile","cube","battery"}:
+                width,height,depth={"bar":(14,8,4),"tile":(13,11,1),"cube":(10,10,9),"battery":(8,13,5)}[kind]
+                square("component"+suffix,-width/2,-height/2,z,width,height,depth,primary,mode)
+                if kind=="battery":
+                    square("batteryTerminal"+suffix,-2,-8,z+.3,4,3,2,"#CBD2CF",mode)
+                elif component in {"dice","domino"}:
+                    for i,x in enumerate((-2.5,0,2.5)):
+                        oval(f"partDot{suffix}{i}",x,x,z+(1 if flat else depth),.6,.6,.1,"#79838B" if component=="dice" else "#E8E8DE",mode)
+            else:
+                depth={"bolt":6,"gear":3,"ring":3,"washer":1,"bottle":8,"disc":2}[kind]
+                oval("component"+suffix,0,0,z,5,5,depth,primary,mode)
+                if kind in {"bolt","gear"}:
+                    steps=6 if kind=="bolt" else 10
+                    for i in range(steps):
+                        angle=i*math.tau/steps
+                        square(f"partRidge{suffix}{i}",4.5*math.cos(angle)-1,4.5*math.sin(angle)-1,z,2.7,2.1,depth,primary,mode)
+                elif kind in {"ring","washer"}:
+                    oval("partInset"+suffix,0,0,z+(1 if flat else depth),2.6,2.6,.15,"#293640",mode)
+                elif kind=="bottle":
+                    oval("partCap"+suffix,0,0,z+(1 if flat else depth),3.2,3.2,1.6,"#3E5361",mode)
+        elif component=="coffee":
             oval("component"+suffix,0,0,28 if flat else 0,5.7 if flat else 4.0,5.7 if flat else 4.0,2.4,primary,mode)
             if not flat:
                 for i,(z,r) in enumerate(((2.4,4.3),(4.8,4.65),(7.2,5.0))):
                     oval(f"coffee_tier{i}",0,0,z,r,r,2.4,"#A97B56" if i==1 else primary,mode)
             oval("coffee_lid"+suffix,0,0,29 if flat else 9.6,5.35,5.35,1.15,"#275B49",mode)
             oval("coffee_sip"+suffix,0,-2.8,30 if flat else 10.76,1.1,.53,.15,"#192D26",mode)
+            if not flat:
+                glyph=("110","101","110","101","110")
+                for i, row in enumerate(glyph):
+                    for j, pixel in enumerate(row+"0"+row):
+                        if pixel=="1":
+                            x=(3.5-j)*.53
+                            z=7.35-i*.54
+                            y=math.sqrt((4.98 if z>=7.2 else 4.63)**2-x*x)
+                            square(f"coffee_logo_{i}_{j}",x,y,z,.55,.16,.5,"#31855C",mode)
         else:
             oval("component"+suffix,-.8,1.5,28 if flat else 0,4.2,4.4,4.0,primary,mode)
             oval("cat_head"+suffix,-.25,-2.3,29 if flat else 3.7,3.2,2.8,3.1,primary,mode)
@@ -290,5 +325,5 @@ def apply_scene(doc, main, carton, config, component, layout, full):
         add_sign(main, shapes, config["sign"])
     if component == "brick":
         brick(carton, shapes, config)
-    elif component in {"coffee","cat"}:
+    elif component in {"coffee","cat"} or component in PARTS:
         novelty_component(carton,shapes,component)

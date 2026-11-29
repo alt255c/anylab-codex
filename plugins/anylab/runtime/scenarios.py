@@ -50,7 +50,9 @@ def conveyor_scenario(source, destination, rate, horizon=600, seed=1, full_line=
               "green_sand_coral":("#49866F","#E57556")}
     details={"blue_sleeve":"#2867D1","orange_sleeve":"#F28A3C","silver_spool":"#9AA7B3","brick":"#AD5744",
              "coffee":"#F3E3C7","cat":"#D48A54"}
-    custom_component=component in {"brick","coffee","cat"}
+    from studio_catalog import PARTS
+    details.update({key:"#"+item[1] for key,item in PARTS.items()})
+    custom_component=component in {"brick","coffee","cat",*PARTS}
     if palette not in palettes:
         raise ValueError("Выберите палитру: blue_turquoise_orange, orange_cream_blue, green_sand_coral")
     if layout not in {"extended_offset","compact_straight","smooth_s"}:

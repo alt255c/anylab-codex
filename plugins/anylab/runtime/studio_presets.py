@@ -7,6 +7,7 @@ from bridge.anylogic import direct, field, put
 from conveyor import LineEditor, by_name
 from models import child, children, load
 from metro_presets import MALLS, STATIONS, add_label, apply_metro_preset
+from studio_catalog import COMPOSITIONS, PARTS
 
 CAR_PALETTE = {
     "brick": ("Кирпичный", "B44F46"), "purple": ("Фиолетовый", "7961A8"),
@@ -32,17 +33,24 @@ LABS = {
     "5": {"title": "Конвейер", "templates": {"classic": "Учебный цех", "smart_factory": "Современный цех",
                                            "retro_factory": "Ретро-цех", "sci_fi": "Цех в стиле научной фантастики"},
           "addons": {"wall": "Стена цеха", "transfer": "Поворотный стол (5.2)", "show_sign": "Показывать вывеску",
-                     "safety": "Разметка у оборудования", "cabinet": "Шкаф инструмента", "beacons": "Сигнальные тумбы"},
+                     "safety": "Разметка у оборудования", "cabinet": "Шкаф инструмента", "beacons": "Сигнальные тумбы",
+                     "display":"Витрина деталей","storage":"Стеллажи","lights":"Рабочие светильники",
+                     "staff_caps":"Зелёная форма работников","inspection":"Стол контроля","bins":"Сортировочные контейнеры",
+                     "lockers":"Шкафчики смены","guard":"Ограждение рабочей зоны"},
           "tasks": ["5.1", "5.2"], "fields": {"sign": "Вывеска цеха"},
           "choices": {"layout": {"extended_offset": "Конвейер со смещением", "compact_straight": "Прямой конвейер", "smooth_s": "Плавный изгиб"},
                       "component": {"blue_sleeve": "Синяя втулка", "orange_sleeve": "Оранжевая втулка",
                                     "silver_spool": "Металлическая катушка", "brick": "Кирпич",
-                                    "coffee": "Стаканчик кофе", "cat": "Фигурка котика"}}},
+                                    "coffee": "Стаканчик кофе", "cat": "Фигурка котика",
+                                    **{key:part[0] for key,part in PARTS.items()}}}, "compositions":COMPOSITIONS["5"]},
     "6": {"title": "Автозаправочная станция", "templates": {"neutral": "Базовая станция", "teal": "Бирюзовый навес",
                                                          "graphite": "Графитовый навес", "sand": "Песочная отделка"},
           "addons": {"rest": "Дополнительные лавки", "shop": "Витрины в павильоне (6.2)", "parking": "Парковка посетителей",
                      "planters": "Кашпо у зоны отдыха", "coffee": "Стойка выдачи кофе (6.2)", "show_sign": "Название АЗС на плане",
-                     "fir_trees": "Ёлки на газонах"},
+                     "fir_trees": "Ёлки на газонах","lighting":"Фонари","price_board":"Стела с ценами","garden":"Клумбы",
+                     "bike_rack":"Велопарковка","patio":"Терраса кафе","charger":"Зарядная станция",
+                     "waste":"Урны","service":"Пост воздуха и воды","accessible":"Доступное парковочное место"},
+          "compositions":COMPOSITIONS["6"],
           "tasks": ["6.1", "6.2"], "fields": {"sign": "Название АЗС"},
           "car_colors": {"fuels":STATION_FUELS,
                          "palette":{key:{"label":label,"hex":"#"+hex_color}
@@ -87,6 +95,8 @@ def make_models(config, directory, note):
             scene = {"theme": config["template"], "wall": "outside" if "wall" in config["addons"] else "none"}
             if config["sign"] and "show_sign" in config["addons"]:
                 scene["sign"] = config["sign"]
+            if config.get("composition")=="luxury":
+                scene["label"]="LUXURY"
             if config["colors"]:
                 scene["colors"] = config["colors"]
             if key == "5.2" and "transfer" in config["addons"]:
@@ -147,6 +157,8 @@ def decorate(path, key, config):
         from bridge.metro_charts import compact_metro_charts
         compact_metro_charts(model)
     elif key.startswith("5"):
+        from studio_fixtures import decorate_factory
+        decorate_factory(main, fixture, addons)
         if "safety" in addons:
             for i in range(8):
                 fixture(f"anylabSafety{i}",263+32*i,307,18,3,1,.2,"E7BB5C")
@@ -160,6 +172,13 @@ def decorate(path, key, config):
     else:
         from station_layout import fix_station_layout
         fix_station_layout(doc,model,main)
+        if not config.get("tanker",True):
+            events=child(main,"Events")
+            event=by_name(events,"Event").get("ПроверитьТопливо")
+            if event is not None:
+                put(event,"Action","")
+        from studio_fixtures import decorate_forecourt
+        decorate_forecourt(fixture,addons)
         if config.get("car_colors"):
             decorate_station_car_colors(model,main,scene,config["car_colors"])
         palettes={"teal":("278579","254F54"),"graphite":("47565D","293A44"),"sand":("D9CCAA","82785F")}

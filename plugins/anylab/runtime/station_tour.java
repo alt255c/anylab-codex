@@ -1,5 +1,8 @@
 class Режиссёр implements Runnable {
     final boolean trial = PILOT_MODE;
+    final boolean customCamera = CUSTOM_CAMERA;
+    final boolean tankerEnabled = TANKER_ENABLED;
+    final java.util.Map<String,Integer> signals=new java.util.HashMap<>();
     final double[] v = {1130, 950, 540, 39, -138};
     final double[] velocity = {0,0,0,0,0};
     final double[] limits = {125,125,110,12,22};
@@ -17,6 +20,10 @@ class Режиссёр implements Runnable {
     boolean is3D;
     boolean introDiagram;
     String label = "";
+    boolean wasUnderCanopy;
+    boolean wasFueling;
+
+    int signal(String name) { return signals.getOrDefault(name,0); }
 
     double smooth(double value) {
         double u = Math.max(0, Math.min(1, value));
@@ -25,6 +32,18 @@ class Режиссёр implements Runnable {
     void phase(String name) {
         if (name.equals(label)) return;
         label = name;
+        String event=switch(name) {
+            case "заправка автомобиля","другой автомобиль заправляется" -> "fueling";
+            case "первая машина выехала","автомобиль выехал с АЗС" -> "exit";
+            case "выход водителя" -> "driver";
+            case "у кассы" -> "cashier";
+            case "водитель вернулся" -> "return";
+            case "въезд бензовоза" -> "tanker";
+            case "слив 2D — начало" -> "unload";
+            case "слив 3D — половина объёма" -> "half";
+            default -> "";
+        };
+        if(!event.isEmpty()) signals.merge(event,1,Integer::sum);
         try {
             String row = name + ";" + (time()-start) + ";" +
               (System.nanoTime()/1e9-wallStart) + ";" + arrived + ";" +
@@ -37,7 +56,7 @@ class Режиссёр implements Runnable {
     void view(boolean three) {
         if (is3D == three) return;
         is3D = three;
-        if (!trial) navigate(three ? view3D : view2D);
+        if (!trial && !customCamera) navigate(three ? view3D : view2D);
     }
     void glide(double[] pos,double[] speed,int i,double dest,double top,double accel) {
         final double dt=cameraDt;
@@ -48,13 +67,13 @@ class Режиссёр implements Runnable {
         pos[i]+=speed[i]*dt;
     }
     void plan(double x,double y,double width) {
-        if (trial) return;
+        if (trial || customCamera) return;
         view2D.setX(x);view2D.setY(y);view2D.setWidth(width);view2D.setHeight(960);
         view2D.navigateTo();
         groupMainMenu.setPos(x,y);
     }
     void move(double x,double y,double z,double pitch,double yaw) {
-        if(trial) return;
+        if(trial || customCamera) return;
         cameraSubject=null;
         double length=(v[2]-8)/Math.tan(Math.toRadians(v[3]));
         viewed[0]=v[0]+length*Math.cos(Math.toRadians(v[4]));
@@ -83,7 +102,7 @@ class Режиссёр implements Runnable {
         aim(driver,driver.getX(),driver.getY(),11,62,74,40);
     }
     void aim(Object subject,double x,double y,double height,double dx,double dy,double cameraHeight) {
-        if(trial) return;
+        if(trial || customCamera) return;
         double[] position={x+dx,y+dy,cameraHeight};
         double[] target={x,y,height};
         if(cameraSubject!=subject) {
@@ -144,13 +163,21 @@ class Режиссёр implements Runnable {
             view(false);
             if(!trial) {
                 double intro=System.nanoTime()/1e9-wallStart;
-                if(intro>=4 && !introDiagram) { anylabBlockDiagram.navigateTo(); introDiagram=true; }
+                if(intro>=4 && !introDiagram && !customCamera) { anylabBlockDiagram.navigateTo(); introDiagram=true; }
                 if(intro<INTRO_SECONDS) return;
                 plan(-75,-25,1460);
             }
             if(elapsed>2.4) { прибытиеАвтомобилей.inject(1);stage(1);phase("подача первой машины"); }
         } else if(scene==1) {
             Car subject=кадрМашина;
+            if(subject!=null && !геройВыехал) {
+                double x=subject.getX();
+                boolean underneath=x>433 && x<900;
+                if(!wasUnderCanopy && underneath && !wasFueling) signals.merge("enter_canopy",1,Integer::sum);
+                wasFueling=wasFueling || fueling(subject);
+                if(wasUnderCanopy && !underneath && wasFueling) signals.merge("leave_canopy",1,Integer::sum);
+                wasUnderCanopy=underneath;
+            }
             Driver person=кадрВодитель;
             boolean in3D=elapsed>=8;
             view(in3D);
@@ -202,6 +229,7 @@ class Режиссёр implements Runnable {
             else follow(кадрВыезд);
         } else if(scene==5) {
             if(elapsed>1.2) {
+                if(!tankerEnabled) {stage(7);return;}
                 топливоСлива=GAS92; бензовозВРаботе=true;
                 бензовозТекущий=new GasolineTanker(GAS92,30);
                 приёмБензовоза.take(бензовозТекущий);

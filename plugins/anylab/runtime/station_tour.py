@@ -46,7 +46,7 @@ def on(block,name,code):
  value=child(item,"Value") if item else None
  parameter(block,name,(field(value,"Code") if value else "")+"\n"+code)
 
-def prepare(source, out, pilot=False, speed=1):
+def prepare(source, out, pilot=False, speed=1, tanker=True, plan=None):
  if type(speed) not in (int,float) or not .5<=speed<=4:
   raise ValueError("Скорость показа АЗС должна быть от 0,5× до 4×")
  source=Path(source).resolve(strict=True)
@@ -139,6 +139,10 @@ else { car.fuelType=FuelType.values()[(arrived-2)%3]; car.initialFuelAmount=8;
   put(child(props,k),"Unit","SECOND")
  put(timer,"Action","if(режиссёрКадра!=null) режиссёрКадра.run();")
  events.appendChild(timer)
+ if plan:
+  from studio_video_editor import add_signals
+  add_signals(main,editor,f"6.{part}")
+  on(source,"onExit","anylabLastAgent=car;")
  hoses=by_name(child(classes["FuelDispenser"],"EmbeddedObjects"),"EmbeddedObject")
  for n in ("шлангАИ92","шлангАИ95","шлангДТ"):
   parameter(hoses[n],"limitRate","true")
@@ -157,16 +161,21 @@ else { car.fuelType=FuelType.values()[(arrived-2)%3]; car.initialFuelAmount=8;
  code=code.replace("PILOT_MODE",str(pilot).lower()).replace("START_PATH",json.dumps(str(out/"tour-start"),ensure_ascii=False)).replace("TRACE_PATH",json.dumps(str(out/"tour-events.csv"),ensure_ascii=False))
  code=code.replace("FINISH_PATH",json.dumps(str(out/"tour-finished"),ensure_ascii=False)).replace("TOUR_SPEED",str(float(speed)))
  code=code.replace("INTRO_SECONDS",str(TOUR_INTRO_SECONDS))
+ code=code.replace("CUSTOM_CAMERA",str(bool(plan)).lower()).replace("TANKER_ENABLED",str(tanker).lower())
+ if plan:
+  from studio_video_editor import compile_plan
+  code+=compile_plan(plan,f"6.{part}",out/"tour-start",out/"custom-finished",out/"custom-camera.csv",
+                     "camera","view2D","view3D",speed,speed/20)
  put(main,"StartupCode",field(main,"StartupCode")+"\n"+code)
  target.write_bytes(doc.toxml(encoding="utf-8"))
  return target, field(exp,"Name")
 
 
-def record_station_tour(source, destination, profile="hd", speed=1):
+def record_station_tour(source, destination, profile="hd", speed=1, *, tanker=True, plan=None):
  import anylab
  root=Path(destination).resolve()
  root.mkdir(parents=True,exist_ok=False)
- target,experiment=prepare(source,root,speed=speed)
+ target,experiment=prepare(source,root,speed=speed,tanker=tanker,plan=plan)
  evidence=anylab.run_model(target,root/"run",experiment,timeout=160,until="started")
  try:
   for _ in range(40):
@@ -176,11 +185,16 @@ def record_station_tour(source, destination, profile="hd", speed=1):
    time.sleep(.4)
   else:
    raise RuntimeError("Окно демонстрации АЗС не появилось")
-  end=root/"tour-finished"
+  end=root/("custom-finished" if plan else "tour-finished")
+  if plan:
+   anylab.native(["capture","--window",window["hwnd"],"--out",root/"ready.png"])
   video=root/"demo.mp4"
-  limit=recording_limit(speed)
+  limit=math.ceil(sum(stage["duration"] for stage in plan))+10 if plan else recording_limit(speed)
   recording=anylab.native(["record","--window",window["hwnd"],"--out",video,"--seconds",limit,
                  "--profile",profile,"--fps",30,"--start-marker",root/"tour-start","--finish-marker",end])
+  if plan:
+   from studio_video_editor import capture_manifest
+   return {"video":str(video),"tour":str(capture_manifest(root,plan,recording,30,speed))}
   trace=root/"tour-events.csv"
   phases,last=read_phases(trace)
   if not end.is_file():

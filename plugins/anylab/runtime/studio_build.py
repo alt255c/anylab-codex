@@ -59,6 +59,11 @@ def config_from(raw):
     if lab not in LABS:
         raise ValueError("Выберите лабораторную от 1 до 6")
     preset = LABS[lab]
+    composition=raw.get("composition","")
+    if not isinstance(composition,str) or composition and composition not in preset.get("compositions",{}):
+        raise ValueError("Выберите готовую компоновку из списка")
+    combination=preset.get("compositions",{}).get(composition,{})
+    raw={**combination,**raw}
     config = {"lab": lab}
     from studio_codex_options import normalize
     config["codex"]=normalize(raw.get("codex",{}))
@@ -82,6 +87,14 @@ def config_from(raw):
     if not isinstance(addons, list) or any(not isinstance(a,str) or a not in preset["addons"] for a in addons):
         raise ValueError("Выберите дополнения из каталога")
     config.update(template=template,addons=list(dict.fromkeys(addons)))
+    config["composition"]=composition
+    if lab=="6":
+        tanker=raw.get("tanker",True)
+        if type(tanker) is not bool:
+            raise ValueError("Бензовоз можно включить или отключить")
+        config["tanker"]=tanker
+    from studio_video_editor import normalize_plans
+    config["video_plans"]=normalize_plans(raw.get("video_plans",{}),preset["tasks"],config.get("tanker",True))
     for name, choices in preset.get("choices",{}).items():
         value = raw.get(name,next(iter(choices)))
         if not isinstance(value,str) or value not in choices:
@@ -161,7 +174,9 @@ def camera_plan(model_path, part, hold):
 
 
 def catalog():
-    return {lab:{**preset,"variants":variants_for(lab)} for lab,preset in LABS.items()}
+    from studio_video_editor import editor_catalog
+    return {lab:{**preset,"variants":variants_for(lab),
+                 **({"video_editor":editor_catalog(preset["tasks"])} if int(lab)>=4 else {})} for lab,preset in LABS.items()}
 
 
 def save_json(path, data):
@@ -195,7 +210,9 @@ def preview_frame_times(tour, phase_log=None):
         for start in starts:
             end=next((boundary for boundary in boundaries if boundary>start+.001),start+2)
             times.append(start+min(1.25,(end-start)*.65))
-    return [("План",max(1,first/2)),*((f"Ракурс {i+1}",t) for i,t in enumerate(times))]
+    overview=tour.get("overview_timestamp",max(1,first/2))
+    return ([("План",overview)] if overview is not None else [])+[
+        (f"Ракурс {i+1}",t) for i,t in enumerate(times)]
 
 
 def capture_frames(video, manifest, folder):
@@ -203,6 +220,11 @@ def capture_frames(video, manifest, folder):
     manifest=Path(manifest)
     tour=json.loads(manifest.read_text(encoding="utf-8"))
     frames = {}
+    if tour.get("video_plan") and tour.get("overview_timestamp") is None:
+        from projects import copy_atomic
+        overview=folder/"План.png"
+        copy_atomic(manifest.with_name("ready.png"),overview)
+        frames["План"]=str(overview)
     for label, timestamp in preview_frame_times(tour,manifest.with_name("tour-events.csv")):
         output=folder/(label+".png")
         pending=output.with_suffix(".tmp.png")
@@ -821,7 +843,9 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
                 directory=Path(tempfile.mkdtemp(prefix="запись-",dir=data))
                 conveyor=part.startswith("5")
                 seconds=camera_plan(path,part,config["hold"])
-                return anylab.video(path,directory/"run",seconds=seconds,
+                plan=config.get("video_plans",{}).get(part)
+                options={"plan":plan,"tanker":config.get("tanker",True)} if plan or part.startswith("6") else {}
+                return anylab.video(path,directory/"run",seconds=seconds,**options,
                                     warmup=15 if conveyor else 8,speed=config["speed"] or None,tour=True,profile="hd")
             schema=" · "+profile if profile else ""
             return video() if stage==part+" · видео" else once(part+" · MP4"+schema,video)
@@ -918,7 +942,8 @@ def cargo_chart(model_path, out):
     from models import children
     part_shapes=[n for n in children(presentation)
                  if field(n,"DrawMode")=="SHAPE_DRAW_2D"
-                 and field(n,"Name").startswith(("component","coffee_","cat_","bore2D"))]
+                 and field(n,"Name").startswith(("component","coffee_","cat_","bore2D",
+                                                  "partRidge","partInset","partDot","partCap","batteryTerminal"))]
 
     def draw_part(cx,cy,scale):
         for node in part_shapes:

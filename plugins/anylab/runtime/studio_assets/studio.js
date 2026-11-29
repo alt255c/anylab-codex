@@ -421,12 +421,14 @@ function selectLab(lab) {
       const input = document.createElement("input");
       input.type = "color";
       input.name = "color-" + key;
+      input.defaultValue = initial;
       input.value = initial;
       input.addEventListener("input", () => input.dataset.changed = "true");
       label.append(input);
       details.append(label);
     }
   }
+  window.videoEditor.select(item, lab);
 }
 
 async function poll() {
@@ -525,6 +527,7 @@ form.addEventListener("submit", async event => {
     const formData = new FormData(form);
     const config = Object.fromEntries(formData);
     config.lab = selected;
+    Object.assign(config, window.videoEditor.config());
     config.addons = formData.getAll("addons");
     config.seed = Number(config.seed);
     config.hold = Number(config.hold ?? 0);
@@ -669,6 +672,8 @@ downloadButton.addEventListener("click", async () => {
   jobId = params.get("job") || sessionStorage.getItem("anylab-job");
   const recent = await showHistory();
   const active = recent.find(job => job.id === jobId) ?? recent.find(job => job.state === "running") ?? recent[0];
-  selectLab(active?.config.lab ?? "4");
+  const requestedLab = params.get("lab");
+  selectLab(requestedLab && Object.hasOwn(catalog, requestedLab) ? requestedLab : active?.config.lab ?? "4");
+  if (params.get("settings") === "video" && catalog[selected].video_editor) switchSettings("video");
   await openJob(active?.id);
 })().catch(showError);

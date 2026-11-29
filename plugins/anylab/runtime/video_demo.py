@@ -76,7 +76,7 @@ def tour_timing(seconds,full=False):
     return {"two_d_seconds":two,"holds":holds,"moves":moves,"starts":starts}
 
 
-def record_tour(model, destination, seconds=96, speed=2, warmup=30, profile="hd"):
+def record_tour(model, destination, seconds=96, speed=2, warmup=30, profile="hd", *, plan=None):
     """One live run: 2D first, then a camera travelling over the conveyor."""
     import json, os
     if profile not in {"hd", "light", "window"}:
@@ -183,6 +183,12 @@ class AnyLabLiveCameraTour extends com.anylogic.engine.DynamicEvent {
 }
 new AnyLabLiveCameraTour();
 """.replace("ROUTE",literal).replace("STARTS","new double[]{"+",".join(map(str,timing["starts"]))+"}").replace("HOLDS","new double[]{"+",".join(map(str,timing["holds"]))+"}").replace("SPEED",str(speed)).replace("MARKER",json.dumps(str(marker),ensure_ascii=False)).replace("OVERVIEW",str(width)).replace("TWO",str(timing["two_d_seconds"])).replace("DURATION",str(seconds))
+    if plan:
+        from studio_video_editor import add_signals, compile_plan
+        part="5.2" if full else "5.1"
+        add_signals(main, LineEditor(doc,model_xml,main), part)
+        code="\ngetEngine().setRealTimeScale(12);\n"+compile_plan(
+            plan,part,marker,root/"custom-finished",root/"custom-camera.csv","camera","viewLogic","view3D",speed,.12)
     put(main,"StartupCode",field(main,"StartupCode")+code)
     path.write_bytes(doc.toxml(encoding="UTF-8"))
     evidence=anylab.run_model(path,root/"video-run",experiment,180,until="started",close=False)
@@ -199,9 +205,15 @@ new AnyLabLiveCameraTour();
                         time.sleep(.2)
                     else: raise TimeoutError("Не получен сигнал начала записи")
                 fps = 7 if profile == "light" else 20 if profile=="hd" else 12
+                import math
+                limit=math.ceil(sum(step["duration"] for step in plan))+10 if plan else seconds
+                finish=["--finish-marker",root/"custom-finished"] if plan else []
                 recording=anylab.native(["record", "--window", window["hwnd"], "--out", root/"demo.mp4",
-                               "--seconds", seconds, "--profile", profile, "--fps", fps,
-                               "--start-marker",marker])
+                               "--seconds", limit, "--profile", profile, "--fps", fps,
+                               "--start-marker",marker,*finish])
+                if plan:
+                    from studio_video_editor import capture_manifest
+                    return {"video":str(root/"demo.mp4"),"tour":str(capture_manifest(root,plan,recording,fps,speed))}
                 (root/"tour.json").write_text(json.dumps({"live_single_run":True,"capture_profile":profile,"capture_fps":fps,"capture_backend":recording.get("backend","unknown"),"seconds":seconds,"2d_seconds":timing["two_d_seconds"],"camera_route":route,"hold_seconds":timing["holds"],"station_start_seconds":timing["starts"],"warmup_wall_seconds":warmup,"warmup_speed":12,"playback_speed":speed,"angles_degrees":route[0][3:5],"agreed_plan":chosen_plan},indent=2),encoding="utf-8")
                 return {"video":str(root/"demo.mp4"),"tour":str(root/"tour.json")}
             time.sleep(.5)

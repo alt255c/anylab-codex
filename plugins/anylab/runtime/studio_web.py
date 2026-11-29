@@ -377,7 +377,8 @@ def handler(jobs, token, authority):
             if not self.check(path.startswith("/api/")):
                 return
             assets={"/":("index.html","text/html"),"/studio.css":("studio.css","text/css"),
-                    "/studio.js":("studio.js","text/javascript")}
+                    "/studio.js":("studio.js","text/javascript"),
+                    "/video-editor.js":("video-editor.js","text/javascript")}
             if path in assets:
                 name,mime=assets[path]
                 data=(ASSETS/name).read_bytes().replace(b"__ANYLAB_TOKEN__",token.encode())

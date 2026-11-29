@@ -369,7 +369,7 @@ def examples(query="",limit=20):
             if all(word.casefold() in p.stem.casefold() for word in query.split())][:limit]
 
 
-def video(model, destination, seconds=None, three_d=True, speed=None, screenshot=False, camera=None, warmup=None, shots=None, tour=False, profile=None):
+def video(model, destination, seconds=None, three_d=True, speed=None, screenshot=False, camera=None, warmup=None, shots=None, tour=False, profile=None, plan=None, tanker=True):
     from video_demo import record_demo
     if warmup is None:
         warmup = 30 if tour else 3
@@ -378,15 +378,17 @@ def video(model, destination, seconds=None, three_d=True, speed=None, screenshot
         _,tour_model=load(Path(model))
         if any(n.firstChild and n.firstChild.data=="прибытиеАвтомобилей" for n in tour_model.getElementsByTagName("Name")):
             from station_tour import record_station_tour
-            return record_station_tour(model,destination,profile or "hd",1 if speed is None else speed)
+            return record_station_tour(model,destination,profile or "hd",1 if speed is None else speed,tanker=tanker,plan=plan)
         if not any(n.firstChild and n.firstChild.data=='Carton' for n in tour_model.getElementsByTagName('Name')):
             from scene_tour import record_scene_tour
+            options={"plan":plan} if plan else {}
             return record_scene_tour(model,destination,96 if seconds is None else seconds,
-                                     3 if speed is None else speed,warmup,profile or "hd")
+                                     3 if speed is None else speed,warmup,profile or "hd",**options)
         from video_demo import record_tour
         from video_plan import planned_seconds
         duration = planned_seconds(model) if seconds is None else seconds
-        return record_tour(model, destination, duration, 2 if speed is None else speed, warmup, profile or "hd")
+        options={"plan":plan} if plan else {}
+        return record_tour(model, destination, duration, 2 if speed is None else speed, warmup, profile or "hd",**options)
     if seconds is None:
         seconds = 20
     if speed is None:

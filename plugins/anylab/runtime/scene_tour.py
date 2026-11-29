@@ -48,7 +48,7 @@ def limit_metro_demo_flow(editor, single_hall):
             set_param(street,"rate","Math.min(ИнтенсивностьУлица, 150)")
 
 
-def prepare_scene_tour(source, folder, seconds=96, speed=3, warmup=20):
+def prepare_scene_tour(source, folder, seconds=96, speed=3, warmup=20, plan=None):
     if type(seconds) is not int or not 30<=seconds<=300:raise ValueError('Проход ЛР4/ЛР6: 30–300 секунд')
     if not .1<=speed<=20 or not 0<=warmup<=120:raise ValueError('Неверная скорость или ожидание')
     folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
@@ -167,6 +167,11 @@ class AnyLabSceneTour extends com.anylogic.engine.DynamicEvent {
 new AnyLabSceneTour();
 '''.replace('ROUTE',literal).replace('MARKER',json.dumps(str(marker),ensure_ascii=False)).replace('SWITCH_PATH',json.dumps(str(switch),ensure_ascii=False)).replace('FIRST',str(first)).replace('HOLDS_ARRAY','new double[]{'+','.join(map(str,timing['holds']))+'}').replace('STARTS_ARRAY','new double[]{'+','.join(map(str,timing['starts']))+'}').replace('MOVE',str(move)).replace('CAMERA',camera).replace('DURATION',str(seconds)).replace('CADENCE',str(cadence))
     code=code.replace('BUTTONS',','.join(buttons)).replace('BUTTON_LABELS','new String[]{'+','.join(json.dumps(label,ensure_ascii=False) for label in button_labels)+'}').replace('WINDOW',field(window,'Name'))
+    if plan:
+        from studio_video_editor import add_signals, compile_plan
+        add_signals(main,editor,profile)
+        code=compile_plan(plan,profile,marker,folder/"custom-finished",folder/"custom-camera.csv",
+                          camera,"anylabTour2D","anylabTour3D",speed,cadence)
     put(main,'StartupCode',field(main,'StartupCode')+code)
     target.write_bytes(doc.toxml(encoding='UTF-8'))
     manifest=dict(profile=profile,route=route,labels=labels,seconds=seconds,two_d_seconds=first,
@@ -176,9 +181,9 @@ new AnyLabSceneTour();
     return target,field(exp,'Name'),marker,manifest
 
 
-def record_scene_tour(source,destination,seconds=96,speed=3,warmup=20,profile="hd"):
+def record_scene_tour(source,destination,seconds=96,speed=3,warmup=20,profile="hd",*,plan=None):
     import anylab
-    root=Path(destination).resolve();model,experiment,marker,manifest=prepare_scene_tour(source,root,seconds,speed,warmup)
+    root=Path(destination).resolve();model,experiment,marker,manifest=prepare_scene_tour(source,root,seconds,speed,warmup,plan)
     evidence=anylab.run_model(model,root/'run',experiment,180,until='started',close=False)
     try:
         for _ in range(40):
@@ -186,10 +191,16 @@ def record_scene_tour(source,destination,seconds=96,speed=3,warmup=20,profile="h
             if window:break
             time.sleep(.5)
         else:raise RuntimeError('Окно AnyLogic не появилось')
-        time.sleep(warmup);anylab.native(['capture','--window',window['hwnd'],'--out',root/'start.png'])
+        time.sleep(warmup);anylab.native(['capture','--window',window['hwnd'],'--out',root/('ready.png' if plan else 'start.png')])
         fps=30 if profile=='hd' else 12
-        recording=anylab.native(['record','--window',window['hwnd'],'--out',root/'demo.mp4','--seconds',seconds,
-                                 '--profile',profile,'--fps',fps,'--start-marker',marker])
+        import math
+        limit=math.ceil(sum(step["duration"] for step in plan))+10 if plan else seconds
+        finish=['--finish-marker',root/'custom-finished'] if plan else []
+        recording=anylab.native(['record','--window',window['hwnd'],'--out',root/'demo.mp4','--seconds',limit,
+                                 '--profile',profile,'--fps',fps,'--start-marker',marker,*finish])
+        if plan:
+            from studio_video_editor import capture_manifest
+            return dict(video=str(root/'demo.mp4'),tour=str(capture_manifest(root,plan,recording,fps,speed)))
         switch=root/'three-d-started'
         if not switch.is_file():
             raise RuntimeError("Демонстрация не переключилась в 3D. Проверьте журнал запуска AnyLogic.")

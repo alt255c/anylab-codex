@@ -7,6 +7,7 @@
   <title>AnyLab Studio</title>
   <link rel="stylesheet" href="/studio.css">
   <script src="/studio.js" defer></script>
+  <script src="/video-editor.js" defer></script>
 </head>
 <body>
   <canvas class="activity-grid" id="activity-grid" aria-hidden="true"></canvas>
@@ -29,11 +30,14 @@
         </div>
         <nav class="settings-nav" aria-label="Параметры лабораторной">
           <button type="button" data-settings="scene" aria-current="true">Сцена</button>
+          <button type="button" data-settings="video" hidden>Запись видео</button>
           <button type="button" data-settings="report">Отчёт</button>
           <button type="button" data-settings="codex">Codex</button>
         </nav>
         <section data-settings-panel="scene" aria-label="Сцена">
           <h2>Сцена</h2>
+          <label id="composition-option" hidden>Готовая компоновка<select id="composition"></select></label>
+          <label id="tanker-option" hidden><input id="tanker-enabled" type="checkbox" checked> Использовать бензовоз в модели и видео</label>
           <fieldset id="template-options"><legend>Оформление</legend><div id="templates" class="options"></div></fieldset>
           <fieldset id="addon-options"><legend>Дополнения</legend><div id="addons" class="options"></div></fieldset>
           <div id="details" class="fields"></div>
@@ -51,6 +55,17 @@
             <option value="0.5">0,5×</option><option value="1">1×</option><option value="2">2×</option>
             <option value="3">3×</option><option value="4">4×</option>
           </select></label>
+        </section>
+        <section data-settings-panel="video" aria-label="Сценарий записи" hidden>
+          <div class="section-heading"><h2>Сценарий записи</h2><span id="video-duration" class="quiet"></span></div>
+          <nav id="video-parts" class="settings-nav" aria-label="Задание для записи"></nav>
+          <p id="video-mode" class="hint"></p>
+          <p class="hint video-units">Координаты задаются в единицах модели, поворот в градусах. В 2D координаты задают центр кадра.</p>
+          <div id="video-stages"></div>
+          <div class="actions video-actions">
+            <button type="button" id="add-video-stage">Добавить этап</button>
+            <button type="button" id="reset-video-plan" class="secondary">Восстановить базовый сценарий</button>
+          </div>
         </section>
         <section data-settings-panel="codex" aria-label="Codex" hidden>
           <h2>Настройки Codex</h2>
