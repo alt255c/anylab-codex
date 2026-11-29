@@ -16,7 +16,7 @@ AnyLab Studio готовит модели AnyLogic по лабораторным
 
 ```powershell
 codex login status
-py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.4/plugins/anylab/runtime/requirements.txt
+py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.5/plugins/anylab/runtime/requirements.txt
 codex plugin marketplace add alt255c/anylab-codex
 codex plugin add anylab@anylab-marketplace
 ```
