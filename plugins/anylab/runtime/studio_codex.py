@@ -186,6 +186,7 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 
 def customize_models(config, models, work, note):
     from models import load
+    from orthogonal_diagrams import align_diagrams
     work.mkdir(parents=True,exist_ok=True)
     local={}
     for part,source in models.items():
@@ -202,7 +203,11 @@ def customize_models(config, models, work, note):
 Данные формы: {json.dumps(request_context(config),ensure_ascii=False)}
 """,work,timeout=1200,settings=config.get("codex"))
     for path in local.values():
-        load(path)
+        doc,model=load(path)
+        if align_diagrams(model):
+            pending=Path(path).with_suffix(".tmp")
+            pending.write_bytes(doc.toxml(encoding="utf-8"))
+            pending.replace(path)
     return local
 
 

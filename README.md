@@ -16,7 +16,7 @@ AnyLab Studio готовит модели AnyLogic по лабораторным
 
 ```powershell
 codex login status
-py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.6/plugins/anylab/runtime/requirements.txt
+py -3 -m pip install -r https://raw.githubusercontent.com/alt255c/anylab-codex/v0.7.7/plugins/anylab/runtime/requirements.txt
 codex plugin marketplace add alt255c/anylab-codex
 codex plugin add anylab@anylab-marketplace
 ```
@@ -146,6 +146,8 @@ py -3 plugins/anylab/runtime/studio_web.py --output "$PWD/Сборки AnyLab"
 ## Примеры моделей
 
 Кадры взяты из записей выполненных лабораторных.
+
+В новых моделях ЛР1–6 соединения между блоками и переходы диаграмм состояний выравниваются по горизонтали и вертикали. При подготовке блок-схем учитывается положение портов AnyLogic.
 
 | Лабораторная | Первый пункт | Второй пункт |
 | --- | --- | --- |

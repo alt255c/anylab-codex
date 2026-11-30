@@ -6,6 +6,7 @@ from pathlib import Path
 
 from bridge.anylogic import field, put
 from models import anchors, child, children, load, route_curve, set_points
+from orthogonal_diagrams import align_diagrams
 
 
 def course_options(lab, station=None, station_plan=None, addition=None):
@@ -124,6 +125,7 @@ def conveyor_scenario(source, destination, rate, horizon=600, seed=1, full_line=
             dest = Path(destination).resolve()
             with new_directory(dest) as stage:
                 copy_resources(path, stage, False)
+                align_diagrams(model)
                 (stage / (name + ".alp")).write_bytes(doc.toxml(encoding="UTF-8"))
                 shutil.copy2(profile_file, stage / "scene.json")
             return {**profile, "model": str(dest / (name + ".alp")), "rate_per_minute": rate,
@@ -169,6 +171,7 @@ def conveyor_scenario(source, destination, rate, horizon=600, seed=1, full_line=
         dest = Path(destination).resolve()
         with new_directory(dest) as stage:
             copy_resources(path, stage, False)
+            align_diagrams(model)
             (stage / (name + ".alp")).write_bytes(doc.toxml(encoding="UTF-8"))
             (stage / "scene.json").write_text(json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf8")
         return {**profile, "model": str(dest / (name + ".alp")), "rate_per_minute": rate,
@@ -223,6 +226,7 @@ def conveyor_scenario(source, destination, rate, horizon=600, seed=1, full_line=
                 resources.appendChild(replacement)
             else:
                 shutil.copy2(resource, stage / relative)
+        align_diagrams(model)
         (stage/(name+".alp")).write_bytes(doc.toxml(encoding="UTF-8"))
     return dict(model=str(dest/(name+".alp")), rate_per_minute=rate, horizon_seconds=horizon,
                 seed=seed, full_line=full_line, experiment=field(experiment,"Name"),

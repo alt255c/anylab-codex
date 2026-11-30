@@ -8,6 +8,7 @@ from conveyor import LineEditor, by_name
 from models import child, children, load
 from metro_presets import MALLS, STATIONS, add_label, apply_metro_preset
 from studio_catalog import COMPOSITIONS, PARTS
+from orthogonal_diagrams import align_diagrams
 
 CAR_PALETTE = {
     "brick": ("Кирпичный", "B44F46"), "purple": ("Фиолетовый", "7961A8"),
@@ -244,6 +245,7 @@ def decorate(path, key, config):
         author=by_name(scene,"Text").get("labAuthor")
         if author is not None:
             put(author,"Text",f"{config['student']} · {config['group']} · ЛР{key}")
+    align_diagrams(model)
     path.write_bytes(doc.toxml(encoding="utf-8"))
 
 

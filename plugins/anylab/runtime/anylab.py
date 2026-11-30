@@ -114,6 +114,8 @@ def prepare_lab(lab, destination, variant=None, root=None, variant_inputs=None,
     from projects import copy_resources, new_directory
     from reference_docx import inspect_reference
     from scenarios import course_options
+    from models import load
+    from orthogonal_diagrams import align_diagrams
 
     folder = template_root(root)
     bundle = templates(lab, folder)
@@ -186,7 +188,12 @@ def prepare_lab(lab, destination, variant=None, root=None, variant_inputs=None,
                     alp = owned(model["file"])
                 subdir = Path(f"task-{task['id']}") / f"model-{number}"
                 copy_resources(alp, stage / subdir, True)
-                shutil.copy2(alp, stage / subdir / alp.name)
+                model_path = stage / subdir / alp.name
+                doc, model_xml = load(alp)
+                if align_diagrams(model_xml):
+                    model_path.write_bytes(doc.toxml(encoding="utf-8"))
+                else:
+                    shutil.copy2(alp,model_path)
                 row = dict(kind="alp", source=str(alp), sha256=hashlib.sha256(alp.read_bytes()).hexdigest(),
                            model=str(dest / subdir / alp.name))
                 if model.get("fields"):

@@ -15,6 +15,9 @@ import time
 import uuid
 from xml.dom import Node, minidom
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 
 def version(value):
     return tuple(int(n) for n in value.split(".")[:3])
@@ -133,6 +136,8 @@ def prepare(args, out, result, build, token):
         result["source_model_version"] = original
         result["compatibility_adjustment"] = f"Подготовлена копия ALP для AnyLogic {build}; исходный файл не изменён."
     model = direct(root, "Model")[0]
+    from orthogonal_diagrams import align_diagrams
+    align_diagrams(model)
     container = direct(model, "Experiments")[0]
     choices = [e for e in container.childNodes if e.nodeType == Node.ELEMENT_NODE]
     named = [e for e in choices if field(e, "Name") == args.experiment]
