@@ -10,8 +10,10 @@ class Cue {
     final String event;
     final Shot shot;
     int before;
+    final double delay;
+    double triggeredAt=-1;
     boolean done;
-    Cue(String event,Shot shot) { this.event=event; this.shot=shot; }
+    Cue(String event,double delay,Shot shot) { this.event=event; this.delay=delay; this.shot=shot; }
 }
 class Beat {
     final String title;
@@ -89,7 +91,8 @@ class EditedCamera {
             for(Cue cue:step.cues) cue.before=count(cue.event);
         }
         for(Cue cue:editedRoute[index].cues) {
-            if(!cue.done && count(cue.event)>cue.before) {
+            if(cue.triggeredAt<0 && count(cue.event)>cue.before) cue.triggeredAt=now;
+            if(!cue.done && cue.triggeredAt>=0 && now-cue.triggeredAt>=cue.delay) {
                 cue.done=true;
                 log(java.nio.file.Path.of(@CUES@),index+","+cue.event+","+(now-start)+"\n");
                 apply(cue.shot,now);

@@ -105,6 +105,9 @@ def prepare(source, out, pilot=False, speed=1, tanker=True, plan=None):
   var=editor.clone(proto,n);props=child(var,"Properties")
   put(props,"Type",j);put(child(props,"InitialValue"),"Code",v);variables.appendChild(var)
  blocks=by_name(child(main,"EmbeddedObjects"),"EmbeddedObject")
+ tank_parameters=by_name(child(blocks["резервуарАИ92"],"Parameters"),"Parameter")
+ direct_supply=field(child(tank_parameters["capacity"],"Value"),"Code")=="Double.POSITIVE_INFINITY"
+ tanker=tanker and not direct_supply
  source=blocks["прибытиеАвтомобилей"]
  parameter(source,"arrivalType","self.MANUAL")
  for speed_parameter in ("initialSpeed","preferredSpeed"):
@@ -128,7 +131,8 @@ else { car.fuelType=FuelType.values()[(arrived-2)%3]; car.initialFuelAmount=8;
     "if(car==кадрМашина) геройВыехал=true; if(car==кадрФон) кадрФон=null; if(car==кадрВыезд) кадрВыездЗакончен=true;")
  for b in blocks.values():
   if field(child(b,"ActiveObjectClass"),"ClassName")=="MoveTo":parameter(b,"speed","1.6")
- parameter(blocks["резервуарАИ92"],"initialAmount","29.84")
+ if not direct_supply:
+  parameter(blocks["резервуарАИ92"],"initialAmount","29.84")
  parameter(blocks["топливныйШланг"],"maxRate","32")
  events=child(main,"Events")
  events.removeChild(by_name(events,"Event")["ПроверитьТопливо"])

@@ -134,7 +134,11 @@ def normalize_plans(value, parts, tanker=True):
                     part=="6.1" and event in {"driver","cashier","return"}) or (
                     not tanker and event in {"tanker","unload","half"}):
                     raise ValueError(f"{part}: триггер не доступен для этой модели")
-                validated.append({"event":event,"action":action(trigger.get("action"),tab)[0]})
+                command={"event":event,"action":action(trigger.get("action"),tab)[0]}
+                delay=number(trigger.get("delay",0),0,30)
+                if delay:
+                    command["delay"]=delay
+                validated.append(command)
             steps.append({"title":item["title"].strip(),"duration":number(item.get("duration"),.5,180),
                           "action":commands,"triggers":validated})
         if sum(s["duration"] for s in steps)>900:
@@ -194,7 +198,8 @@ def compile_plan(plan, part, marker, finish, trace, camera, view2d, view3d, init
 
     steps=[]
     for item in plan:
-        triggers=",".join("new Cue("+literal(t["event"])+","+action(t["action"])+")" for t in item["triggers"])
+        triggers=",".join("new Cue("+literal(t["event"])+","+str(t.get("delay",0))+","+action(t["action"])+")"
+                          for t in item["triggers"])
         steps.append(f'new Beat({literal(item["title"])},{item["duration"]},{action(item["action"])},new Cue[]{{{triggers}}})')
     signals='anylabSignals.getOrDefault(key,0)'
     target='anylabLastAgent'

@@ -3,17 +3,21 @@
 window.videoEditor = (() => {
   const pick = selector => document.querySelector(selector);
   const tanker = pick("#tanker-enabled");
+  const tanks = pick("#tanks-enabled");
+  const hasTanker = () => tanker.checked && tanks.checked;
   const composition = pick("#composition");
   const drafts = new Map();
   let item, lab, part;
   let expanded = -1;
   const noTanker = new Set(["tanker", "unload", "half"]);
   const hiddenEvents = event =>
-    (!tanker.checked && noTanker.has(event)) ||
+    (!hasTanker() && noTanker.has(event)) ||
     (part === "6.1" && ["driver", "cashier", "return"].includes(event));
-  const hiddenTarget = target => (!tanker.checked && target === "tanker") ||
+  const hiddenTarget = target => (!hasTanker() && target === "tanker") ||
     (part === "6.1" && target === "driver");
-  try { tanker.checked = sessionStorage.getItem("anylab-tanker") !== "off"; } catch {}
+  let tankerPreference = true;
+  try { tankerPreference = sessionStorage.getItem("anylab-tanker") !== "off"; } catch {}
+  try { tanks.checked = sessionStorage.getItem("anylab-tanks") !== "off"; } catch {}
 
   function make(tag, value, className) {
     const node = document.createElement(tag);
@@ -55,11 +59,11 @@ window.videoEditor = (() => {
 
   function defaults(key) {
     const plan = structuredClone(item.video_editor.plans[key]);
-    return tanker.checked || lab !== "6" ? plan : plan.filter(step => step.action.follow !== "tanker");
+    return hasTanker() || lab !== "6" ? plan : plan.filter(step => step.action.follow !== "tanker");
   }
 
   function draftKey(key) {
-    return key.startsWith("6") && !tanker.checked ? key + "-no-tanker" : key;
+    return key.startsWith("6") && !hasTanker() ? key + "-no-tanker" : key;
   }
 
   function loadDraft(key) {
@@ -237,6 +241,10 @@ window.videoEditor = (() => {
         const box = make("fieldset", "", "video-trigger");
         box.append(make("legend", "Триггер " + (cueIndex + 1)),
           selectField("При событии", events, trigger.event, event => { trigger.event = event; update(plan, false); }),
+          numeric("Задержка после события, с", trigger.delay ?? 0, 0, 30, value => {
+            trigger.delay = value;
+            update(plan, false);
+          }),
           actionFields(trigger.action, activeTab, plan),
           button("Удалить триггер", () => { step.triggers.splice(cueIndex, 1); update(plan); }));
         body.append(box);
@@ -268,9 +276,15 @@ window.videoEditor = (() => {
       else delete color.dataset.changed;
     }
   });
-  tanker.addEventListener("change", () => {
-    try { sessionStorage.setItem("anylab-tanker", tanker.checked ? "on" : "off"); } catch {}
-    if (!tanker.checked) for (const key of Object.keys(item.video_editor.plans)) {
+  function syncFuelOptions() {
+    tanker.disabled = !tanks.checked;
+    tanker.checked = tanks.checked && tankerPreference;
+    pick("#tanker-requirement").hidden = lab !== "6" || tanks.checked;
+  }
+
+  function updateFuelOptions() {
+    syncFuelOptions();
+    if (!hasTanker()) for (const key of Object.keys(item.video_editor.plans)) {
       const original = loadDraft(key);
       if (original && !loadDraft(draftKey(key))) {
         const plan = structuredClone(original.filter(step => step.action.follow !== "tanker"));
@@ -283,12 +297,76 @@ window.videoEditor = (() => {
       }
     }
     render();
+  }
+  for (const [input,key] of [[tanks,"anylab-tanks"],[tanker,"anylab-tanker"]]) input.addEventListener("change", () => {
+    if (input === tanker) tankerPreference = tanker.checked;
+    try { sessionStorage.setItem(key,input.checked ? "on" : "off"); } catch {}
+    updateFuelOptions();
   });
   pick("#add-video-stage").addEventListener("click", () => {
     const plan = planFor(part);
     expanded = plan.length;
     plan.push({title: "Новый этап", duration: 6, action: {tab: "keep"}, triggers: []});
     update(plan);
+  });
+  pick("#randomize-video").addEventListener("click", () => {
+    const full=pick("#randomize-video-full").checked;
+    const jitter=(value,spread) => Math.round((value+(Math.random()*2-1)*spread)*10)/10;
+    const pickOne=items=>items[Math.floor(Math.random()*items.length)];
+    const centers={"4.1":[2010,1115],"4.2":[2040,710],"5.1":[275,185],"5.2":[650,410],"6.1":[625,405],"6.2":[625,405]};
+    const round=(value,min,max)=>Math.min(max,Math.max(min,value));
+    for (const key of Object.keys(item.video_editor.plans)) {
+      const base=defaults(key);
+      let plan=structuredClone(full ? base : planFor(key));
+      if (full && lab !== "6") {
+        const shots=plan.slice(2,-1);
+        for (let i=shots.length-1;i>0;i--) {
+          const j=Math.floor(Math.random()*(i+1));
+          [shots[i],shots[j]]=[shots[j],shots[i]];
+        }
+        plan=[...plan.slice(0,2),...shots,plan.at(-1)];
+      }
+      let view="2d";
+      let last3d=base.find(s=>s.action.tab==="3d" && s.action.position)?.action.position;
+      function camera(action, prior, duration, isOverview=false) {
+        const tab=action.tab==="keep" ? prior : action.tab;
+        if (tab==="logic" || isOverview) return tab;
+        const three=tab==="3d";
+        const anchor=action.position ?? (action.follow
+          ? (three ? [64,76,40] : [0,0]) : three ? last3d : centers[key]);
+        if (anchor) action.position=anchor.map((value,i)=>round(
+          jitter(value,i===2 ? (action.follow ? 3 : 8) : action.follow ? 8 : 24),-100000,100000));
+        if (three && !action.follow && anchor) last3d=anchor;
+        action.transition=round(jitter(action.transition ?? 1.1,.7),.2,Math.min(3,duration*.55));
+        if (action.rotation && full) action.rotation=action.rotation.map(value=>round(jitter(value,3),-360,360));
+        return tab;
+      }
+      for (const [i,step] of plan.entries()) {
+        step.duration=round(jitter(step.duration,Math.min(7,step.duration*.28)),.5,180);
+        view=camera(step.action,view,step.duration,i===0 && step.action.tab==="2d" && !step.action.follow);
+        if (full && lab!=="6" && view==="3d" && i===2) {
+          const follow=pickOne(Object.keys(item.video_editor.targets).filter(target=>target!=="manual"));
+          step.triggers.push({event:lab==="5" && follow==="part" ? "part" : lab==="5" && follow==="fragile" ? "fragile" : "arrival",
+            action:{tab:"3d",follow,transition:1.2}});
+        }
+        if (full && lab==="6" && step.action.follow==="hero") {
+          const offset=pickOne([[56,79,34],[67,72,37],[59,86,32]]);
+          step.triggers.unshift({event:"enter_canopy",action:{tab:"3d",follow:"hero",position:offset,transition:1.2}});
+        }
+        if (full && lab==="6" && step.action.follow==="background") {
+          step.action.position=pickOne([[70,84,38],[76,68,42],[61,83,36]]);
+        }
+        for (const cue of step.triggers) {
+          cue.delay=round(jitter(.55,.55),0,Math.min(1.1,step.duration*.25));
+          camera(cue.action,view,step.duration);
+        }
+      }
+      const total=plan.reduce((sum,step)=>sum+step.duration,0);
+      if(total>900) for(const step of plan) step.duration=Math.max(.5,Math.floor(step.duration*899/total*10)/10);
+      save(key,plan);
+    }
+    expanded=-1;
+    render();
   });
   pick("#reset-video-plan").addEventListener("click", () => {
     const name = draftKey(part);
@@ -306,7 +384,9 @@ window.videoEditor = (() => {
         pick('[data-settings="scene"]').click();
       }
       tab.hidden = !item.video_editor;
+      pick("#tanks-option").hidden = lab !== "6";
       pick("#tanker-option").hidden = lab !== "6";
+      syncFuelOptions();
       pick("#composition-option").hidden = !item.compositions;
       composition.replaceChildren(new Option("Свои настройки", ""), ...Object.entries(item.compositions ?? {})
         .map(([id, preset]) => new Option(preset.label, id)));
@@ -321,7 +401,7 @@ window.videoEditor = (() => {
       const plans = Object.keys(item.video_editor.plans)
         .map(key => [key, loadDraft(draftKey(key))]).filter(([, plan]) => !!plan);
       return {
-        ...(lab === "6" ? {tanker: tanker.checked} : {}),
+        ...(lab === "6" ? {tanks: tanks.checked, tanker: hasTanker()} : {}),
         ...(composition.value ? {composition: composition.value} : {}),
         video_plans: Object.fromEntries(plans),
       };

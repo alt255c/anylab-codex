@@ -58,6 +58,12 @@ def native(args, *, result_path=None):
 
 def task_data(lab=None, variant=None):
     records = [t for t in load_json(BASE / "data/assignments.json") if lab is None or t["lab"] == lab]
+    if lab in (None,7):
+        from lab7 import definitions
+        records.append(dict(id="7.1",lab=7,number=1,title="Моделирование вычислительных систем",
+                            source="Лабораторная работа 7 Задание 1.pdf",locator="условие PDF",
+                            body="Построить и исследовать вычислительную систему по выбранному варианту.",
+                            variants=definitions(),models=[],lectures=[]))
     if variant is not None:
         for task in records:
             options = task.pop("variants")
@@ -110,12 +116,17 @@ def templates(lab, root=None):
 def prepare_lab(lab, destination, variant=None, root=None, variant_inputs=None,
                 student=None, group=None, teacher=None, station=None, station_plan=None, addition=None):
     """Create a workspace from the exact project and report references."""
+    if lab==7:
+        from lab7 import prepare_reference
+        return prepare_reference(destination,variant,student,group,teacher)
     import hashlib
     from projects import copy_resources, new_directory
     from reference_docx import inspect_reference
     from scenarios import course_options
-    from models import load
+    from models import child, children, load
+    from bridge.anylogic import field
     from orthogonal_diagrams import align_diagrams
+    from diagram_routing import arrange_other_diagrams, arrange_station_diagram
 
     folder = template_root(root)
     bundle = templates(lab, folder)
@@ -190,7 +201,12 @@ def prepare_lab(lab, destination, variant=None, root=None, variant_inputs=None,
                 copy_resources(alp, stage / subdir, True)
                 model_path = stage / subdir / alp.name
                 doc, model_xml = load(alp)
-                if align_diagrams(model_xml):
+                changed = align_diagrams(model_xml)
+                if lab == 6:
+                    main = next(n for n in children(child(model_xml,"ActiveObjectClasses"),"ActiveObjectClass")
+                                if field(n,"Name") == "Main")
+                    arrange_station_diagram(main)
+                if arrange_other_diagrams(model_xml) or changed or lab == 6:
                     model_path.write_bytes(doc.toxml(encoding="utf-8"))
                 else:
                     shutil.copy2(alp,model_path)
@@ -527,9 +543,9 @@ def dispatch(action, params):
 
 # One schema is shared by the CLI and the tool discovery endpoint.
 COMMANDS = {
-    "studio_open": ("Открыть локальную веб-мастерскую для ЛР1–6.", ("destination",), {"destination":"string"}),
+    "studio_open": ("Открыть локальную веб-мастерскую для ЛР1–7.", ("destination",), {"destination":"string"}),
     "studio_catalog": ("Показать лабораторные, шаблоны и дополнения веб-мастерской.", (), {}),
-    "studio_build": ("Собрать комплект ЛР1–6 или подготовить модели ЛР4–6.", ("raw","destination"),
+    "studio_build": ("Собрать комплект ЛР1–7 или подготовить модели ЛР4–7.", ("raw","destination"),
                      {"raw":"object","destination":"string","prepare_only":"boolean","preview_only":"boolean"}),
     "tasks": ("Список лабораторных и вариантов или условия всех заданий указанной работы.", (), {"lab":"integer","variant":"string"}),
     "templates": ("Показать локальные образцы всех заданий и общий шаблон DOCX по лабораторной.", ("lab",), {"lab":"integer","root":"string"}),

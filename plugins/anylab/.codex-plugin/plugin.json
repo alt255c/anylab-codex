@@ -1,7 +1,7 @@
 {
   "name": "anylab",
-  "version": "0.7.7",
-  "description": "Подготовка лабораторных AnyLogic по вариантам: модели, эксперименты и общий отчёт.",
+  "version": "0.7.8",
+  "description": "Подготовка лабораторных № 1–7 по AnyLogic: модели, эксперименты и общий отчёт.",
   "requires_local_executor": true,
   "interface": {
     "displayName": "AnyLab",

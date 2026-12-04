@@ -21,10 +21,13 @@ def add_logic_view(editor):
         proto_main=by_name(child(model,"ActiveObjectClasses"),"ActiveObjectClass")["Main"]
         prototype=by_name(child(proto_main,"Areas"),"Area")["view2D"]
     view=editor.clone(prototype,"anylabBlockDiagram")
-    blocks=children(child(main,"EmbeddedObjects"),"EmbeddedObject")
+    blocks=[block for block in children(child(main,"EmbeddedObjects"),"EmbeddedObject")
+            if field(block,"PresentationFlag")!="false"]
     x=[float(field(block,"X")) for block in blocks]
     y=[float(field(block,"Y")) for block in blocks]
     for link in children(editor.connectors,"Connector"):
+        if field(link,"PresentationFlag")=="false":
+            continue
         ox,oy=(float(field(link,key)) for key in ("X","Y"))
         for point in children(child(link,"Points"),"Point"):
             x.append(ox+float(field(point,"X")))

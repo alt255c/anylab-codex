@@ -659,7 +659,9 @@ def generate(source, destination, spec=None):
             "renamed":apply_names(model,index,spec.get("rename",{}),spec.get("elements_language","keep"))}
     change["labels"] = arrange_labels(model, index_model(model), spec.get("label_offsets", {}))
     from orthogonal_diagrams import align_diagrams
+    from diagram_routing import arrange_other_diagrams
     align_diagrams(model)
+    arrange_other_diagrams(model)
     # Exclusive creation permits safe parallel generation and preserves input projects.
     dest=Path(destination)
     data=doc.toxml(encoding="UTF-8")

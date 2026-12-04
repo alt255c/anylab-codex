@@ -1,7 +1,50 @@
 """Keep the station plan legible and the three driveway mouths continuous."""
 from bridge.anylogic import field, put
-from conveyor import LineEditor, by_name
+from conveyor import LineEditor, by_name, set_param
 from models import child, children, set_points, xyz
+
+
+def use_direct_fuel_supply(main):
+    """Use AnyLogic's infinite-source mode with the existing dispenser rates."""
+    tanks={"резервуарАИ92","резервуарАИ95","резервуарДТ"}
+    unloading={"приёмБензовоза","въездБензовоза","кРезервуару","движениеАвтомобиля",
+               "выездБензовоза","сливТоплива","топливныйПистолет","топливныйШланг",
+               "заливАИ92","заливАИ95","заливДТ"}
+    blocks=by_name(child(main,"EmbeddedObjects"),"EmbeddedObject")
+    distribution={name for name in blocks if name.startswith("распределение")}
+    hidden=tanks|unloading|distribution
+    for name in hidden:
+        put(blocks[name],"PresentationFlag","false")
+    for name in tanks:
+        block=blocks[name]
+        for key in ("capacity","initialAmount"):
+            set_param(block,key,"Double.POSITIVE_INFINITY")
+        storage=by_name(child(block,"Parameters"),"Parameter")["storageTank"]
+        value=child(storage,"Value")
+        if value is not None:
+            storage.removeChild(value)
+
+    for link in children(child(main,"Connectors"),"Connector"):
+        refs=[child(link,side+"EmbeddedObjectReference") for side in ("Source","Target")]
+        if any(ref is not None and field(ref,"ItemName") in hidden for ref in refs):
+            put(link,"PresentationFlag","false")
+
+    scene=child(main,"Presentation/Level/Presentation")
+    for shape in children(scene):
+        name=field(shape,"Name")
+        if shape.tagName=="StorageTank" and name.startswith("storageTank"):
+            scene.removeChild(shape)
+        elif shape.tagName=="Pipe" and name.startswith(("pipe92_","pipe95_","pipeDiesel_")):
+            put(shape,"PresentationFlag","false")
+        elif name in {"панельРезервуара","заголовокСлива","уровеньРезервуара","состояниеСлива",
+                      "text1","text11","text12","text14","text15","text16","text51","text52"
+                      } or name.removeprefix("подпись_") in hidden or name.startswith(
+                          ("островокСлива","тумбаЗащиты","приёмныйШтуцер")):
+            put(shape,"VisibleCode","false")
+        elif name=="text13":
+            put(shape,"Text","Топливо: запас не ограничен")
+    from diagram_routing import route_station_wires
+    route_station_wires(main,blocks)
 
 
 def fix_station_layout(doc, model, main):
@@ -10,6 +53,8 @@ def fix_station_layout(doc, model, main):
     texts=by_name(scene,"Text")
     if "городскаяУлица" not in shapes:
         return
+    from diagram_routing import arrange_station_diagram
+    arrange_station_diagram(main)
     editor=LineEditor(doc,model,main)
     # The station already has under-canopy lighting. The roadside fixtures
     # inherited from the forecourt prototype intersect the approach lanes.

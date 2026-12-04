@@ -92,6 +92,40 @@ class TemplateIntegrity(unittest.TestCase):
                     if task=="6.2":
                         self.assertEqual(shapes["anylabShelf0"].findtext("FillColor"),rgb("456789"))
 
+    def test_direct_fuel_supply_hides_reserves_without_removing_pump_flow(self):
+        from bridge.anylogic import field
+        from conveyor import by_name
+        from models import child, children, load
+        from station_layout import use_direct_fuel_supply
+        from studio_build import config_from
+
+        raw={"lab":"6","student":"Тест","group":"Тест","tanker":True}
+        self.assertTrue(config_from(raw)["tanks"])
+        self.assertFalse(config_from({**raw,"tanks":False})["tanker"])
+        for task in ("6.1","6.2"):
+            with self.subTest(task=task):
+                _,model=load(ROOT/CATALOG["6"]["models"][task][0]["file"])
+                main=by_name(child(model,"ActiveObjectClasses"),"ActiveObjectClass")["Main"]
+                use_direct_fuel_supply(main)
+                blocks=by_name(child(main,"EmbeddedObjects"),"EmbeddedObject")
+                self.assertEqual(field(blocks["въездБензовоза"],"PresentationFlag"),"false")
+                self.assertEqual(field(blocks["колонка1"],"PresentationFlag"),"true")
+                for block in ("распределениеАИ92","распределениеАИ95","распределениеДТ"):
+                    self.assertEqual(field(blocks[block],"PresentationFlag"),"false")
+                for link in children(child(main,"Connectors"),"Connector"):
+                    ports=[child(link,side+"ConnectableItemReference") for side in ("Source","Target")]
+                    if any(ref and field(ref,"ItemName") in {"inGas92","inGas95","inDiesel"} for ref in ports):
+                        self.assertEqual(field(link,"PresentationFlag"),"false",field(link,"Name"))
+                for name in ("резервуарАИ92","резервуарАИ95","резервуарДТ"):
+                    block=blocks[name]
+                    params=by_name(child(block,"Parameters"),"Parameter")
+                    for key in ("initialAmount","capacity"):
+                        self.assertEqual(field(child(params[key],"Value"),"Code"),"Double.POSITIVE_INFINITY")
+                    self.assertIsNone(child(params["storageTank"],"Value"))
+                presentation=child(main,"Presentation/Level/Presentation")
+                self.assertFalse(children(presentation,"StorageTank"))
+                self.assertTrue(all(field(pipe,"PresentationFlag")=="false" for pipe in children(presentation,"Pipe")))
+
     def test_compact_geometry_and_palette_change_the_actual_project(self):
         from projects import installation
         if installation() is None:self.skipTest("AnyLogic installation required")

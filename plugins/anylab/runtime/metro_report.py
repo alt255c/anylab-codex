@@ -66,11 +66,39 @@ def title_page(config):
     return document
 
 
-def plot(rows, x_key, y_keys, group, *, x_unit="чел/ч", y_label=None):
+CHART_LABELS = {
+    "Чел. в очереди": ("People in queue", "待ち人数"),
+    "Среднее время, мин": ("Mean time, min", "平均時間（分）"),
+    "чел/ч": ("people/h", "人/時"),
+    "кор./мин": ("boxes/min", "箱/分"),
+    "авт./ч": ("cars/h", "台/時"),
+    "Коробок за прогон": ("Boxes per run", "1試行あたりの箱数"),
+    "Автомобилей за прогон": ("Cars per run", "1試行あたりの車両数"),
+    "Интенсивность": ("Arrival rate", "到着率"),
+    "Спрос": ("Demand", "需要"),
+    "Обработано": ("Processed", "処理済み"),
+    "Обслужено": ("Served", "処理済み車両"),
+    "Правило": ("Rule", "規則"),
+    "Вход с улицы": ("Street arrivals", "地上からの流入"),
+    "Выход из метро": ("Metro exits", "地下鉄からの流出"),
+    "Множитель": ("Multiplier", "倍率"),
+    "Среднее время в ТЦ": ("Mean time in mall", "商業施設の平均滞在時間"),
+    **{f"Очередь к турникетам {i}": (f"Turnstile queue {i}", f"改札{i}の待ち列") for i in (1, 2)},
+    **{f"Очередь к кассе {i}": (f"Ticket counter queue {i}", f"窓口{i}の待ち列") for i in (1, 2)},
+}
+
+
+def plot(rows, x_key, y_keys, group, *, x_unit="чел/ч", y_label=None, language="ru"):
+    from studio_languages import image_font
+
+    def label_for(value):
+        labels=CHART_LABELS.get(value)
+        return labels[0 if language=="en" else 1] if labels and language!="ru" else value
+
     series={}
     for row in rows:
         for column in y_keys:
-            label=f"{group} {row[group]:g}" if group else column
+            label=f"{label_for(group)} {row[group]:g}" if group else label_for(column)
             series.setdefault(label,[]).append((row[x_key],row[column]))
     all_x=sorted({x for points in series.values() for x,_ in points})
     low,high=all_x[0],all_x[-1]
@@ -78,7 +106,7 @@ def plot(rows, x_key, y_keys, group, *, x_unit="чел/ч", y_label=None):
     colors=("#126351","#944960","#2f5794","#874c22")
     image=Image.new("RGB",(1120,585),"white")
     draw=ImageDraw.Draw(image)
-    font=ImageFont.truetype("arial.ttf",23)
+    font=image_font(language,23) if language=="ja" else ImageFont.truetype("arial.ttf",23)
     left,right,top,bottom=108,1070,55,392
     x_pixel=lambda value: left+(right-left)*((value-low)/(high-low) if high!=low else .5)
     y_pixel=lambda value: bottom-(bottom-top)*value/ymax
@@ -91,8 +119,9 @@ def plot(rows, x_key, y_keys, group, *, x_unit="чел/ч", y_label=None):
     for value in all_x:
         draw.text((x_pixel(value),bottom+14),f"{value:g}",font=font,fill="black",anchor="mt")
     unit=y_label or ("Чел. в очереди" if x_key=="Интенсивность" else "Среднее время, мин")
-    draw.text((left,18),unit,font=font,fill="black")
-    draw.text(((left+right)/2,446),f"{x_key}, {x_unit}" if x_unit else x_key,font=font,fill="black",anchor="mt")
+    draw.text((left,18),label_for(unit),font=font,fill="black")
+    axis=f"{label_for(x_key)}, {label_for(x_unit)}" if x_unit else label_for(x_key)
+    draw.text(((left+right)/2,446),axis,font=font,fill="black",anchor="mt")
     for i,(label,points) in enumerate(series.items()):
         color=colors[i%len(colors)]
         values={}
@@ -164,7 +193,7 @@ def metro_document(config, measurements, captures, text, shot_labels, user_photo
                     for run in p.runs:
                         run.font.size=Pt(9)
         paragraph(f"Число завершённых прогонов – {len(rows)}.")
-        figure(plot(rows,x_key,columns,group),title)
+        figure(plot(rows,x_key,columns,group,language=config.get("report_language","ru")),title)
 
     for number,(part,sheets) in enumerate(measurements.items(),1):
         title=document.add_heading(f"Задача №{number}",1)

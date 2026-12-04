@@ -99,8 +99,10 @@ ROOT_REFERENCE = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//
 
 def metric_expression(value, root):
     value=value.strip()
-    expression,count=ROOT_REFERENCE.subn(lambda match: root if match.group(1) else match[0],value)
-    return expression if count and expression!=value else root+"."+value
+    has_root=any(match.group(1) for match in ROOT_REFERENCE.finditer(value))
+    if has_root:
+        return ROOT_REFERENCE.sub(lambda match:root if match.group(1) else match[0],value)
+    return root+"."+value
 
 
 def metrics_hook(ex, out, raw, token, root_type):
@@ -111,7 +113,7 @@ def metrics_hook(ex, out, raw, token, root_type):
     path = out / "metrics.csv"
     with path.open("x", newline="", encoding="utf-8") as stream:
         csv.writer(stream).writerow(metrics)
-    root = "((" + root_type + ")getEngine().getRoot())"
+    root = "((" + root_type + ")getEngine().getRoot())" if ex.tagName == "SimulationExperiment" else "root"
     values = ["Double.toString((double)(" + metric_expression(expr,root) + "))" for expr in metrics.values()]
     code = ('synchronized ("anylab_' + token + '".intern()) { try { java.nio.file.Files.writeString('
             + 'java.nio.file.Path.of(' + json.dumps(str(path), ensure_ascii=False) + '), '
@@ -322,7 +324,9 @@ def console_failure(path, offset=0):
             messages=stream.read().decode("utf-8",errors="replace")
     except OSError:
         return None
-    match=re.search(r"(?im)^(?:Uncaught exception on AnyLogic model execution thread|(?:java\.lang\.)?Error: Unresolved compilation problems?).*$",messages)
+    match=re.search(r"(?im)^(?:Uncaught exception on AnyLogic model execution thread|"
+                    r"(?:java\.lang\.)?Error: Unresolved compilation problems?|"
+                    r"Ошибка при выполнении дискретного события:|Ошибка в модели во время итерации).*$",messages)
     if match:
         lines=[line.strip() for line in messages[match.start():].splitlines()[:8]]
         return " | ".join(dict.fromkeys(line for line in lines if line and not line.startswith("at ")))[:950]

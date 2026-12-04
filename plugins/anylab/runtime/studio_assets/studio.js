@@ -386,18 +386,27 @@ function selectLab(lab) {
   selected = lab;
   const item = catalog[lab];
   const early = Number(lab) <= 3;
+  const sceneOptions = Boolean(item.video_editor);
+  form.elements.idea.disabled = lab === "7";
+  form.elements.idea.closest("label").hidden = lab === "7";
+  form.elements.speed.disabled = lab === "7";
+  form.elements.speed.closest("label").hidden = lab === "7";
+  document.querySelector('[data-settings-panel="scene"] h2').textContent = sceneOptions ? "Сцена" : "Задание";
+  document.querySelector("#randomize-scene").hidden = !sceneOptions;
   document.querySelector("#lab-context").textContent = "Лабораторная №" + lab;
   document.querySelector("#lab-heading").textContent = item.title;
-  form.querySelector('[data-settings="scene"]').textContent = early ? "Задание" : "Сцена";
-  form.elements.hold.disabled = early || lab === "6";
+  form.querySelector('[data-settings="scene"]').textContent = sceneOptions ? "Сцена" : "Задание";
+  form.elements.hold.disabled = !sceneOptions || lab === "6";
   document.querySelector("#hold-option").hidden = form.elements.hold.disabled;
   document.querySelector("#metro-hint").hidden = lab !== "4";
-  document.querySelector("#template-options").hidden = early;
-  document.querySelector("#addon-options").hidden = early;
-  for (const button of submitButtons) button.hidden = early && button.value !== "full";
+  document.querySelector("#template-options").hidden = !sceneOptions;
+  document.querySelector("#addon-options").hidden = !sceneOptions;
+  for (const button of submitButtons) button.hidden = (early && button.value !== "full") ||
+    (lab === "7" && button.value === "preview");
   document.querySelector("#build-package").textContent = early ? "Выполнить через Codex" : "Собрать комплект";
   document.querySelector("#codex-hint").textContent = early
     ? "Codex выполнит задания, проверит модели и подготовит отчёт."
+    : lab === "7" ? "AnyLab выполняет эксперименты выбранного варианта и формирует отчёт. Codex используется для перевода."
     : "Заполните пожелания, чтобы Codex доработал модели. При сборке комплекта Codex также пишет текст отчёта.";
   for (const button of document.querySelectorAll("#labs button")) {
     button.setAttribute("aria-current", String(button.dataset.lab === lab));
@@ -448,7 +457,8 @@ function selectLab(lab) {
     }
   }
   const choices = {...item.choices};
-  if (item.variants.length) choices.variant = Object.fromEntries(item.variants.map(v => [v, v]));
+  if (item.variants.length) choices.variant = Object.fromEntries(item.variants.map(v =>
+    [v, item.variant_titles ? v + " · " + item.variant_titles[v] : v]));
   for (const [name, values] of Object.entries(choices)) {
     const label = document.createElement("label");
     label.textContent = ({layout: "Трасса", component: "Деталь", variant: "Вариант", metro_station: "Станция метро", mall: "Торговый центр (4.2)"})[name];
@@ -472,7 +482,8 @@ function selectLab(lab) {
     "4": [["metro_walls","Стены метро","#d7c4a7"],["metro_accent","Пути на плане и акценты","#174e3c"],
           ["mall_floor","Пол ТЦ","#d7d9d7"],["mall_facade","Фасад ТЦ","#98b5bc"]],
     "5": [["ordinary","Обычная","#19b6b0"],["fragile","Хрупкая","#f28a3c"],
-          ["manual","Ручная","#2457cc"],["sheet","Лист","#fff1cf"],["tape","Лента","#f28a3c"]],
+          ["manual","Ручная","#2457cc"],["sheet","Лист","#fff1cf"],["tape","Лента","#f28a3c"],
+          ["rollers","Ролики конвейера","#8a9297"]],
     "6": [["station_roof","Крыша","#d9ccaa"],["station_walls","Стены","#254f54"],
           ["station_trim","Стойки и окантовка","#278579"]],
   };
@@ -493,6 +504,43 @@ function selectLab(lab) {
   }
   window.videoEditor.select(item, lab);
 }
+
+document.querySelector("#randomize-scene").addEventListener("click", () => {
+  const pickOne = options => options[Math.floor(Math.random()*options.length)];
+  const randomColor = () => "#" + Array.from({length:3}, () =>
+    (40+Math.floor(Math.random()*177)).toString(16).padStart(2,"0")).join("");
+  function change(input,value) {
+    input.value=value;
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  }
+  document.querySelector("#composition").value="";
+  const template=pickOne([...form.querySelectorAll('input[name="template"]')]);
+  if (template) template.checked=true;
+  const choices={4:["metro_station","mall"],5:["component","layout"],6:[]};
+  for (const name of choices[selected]) {
+    const control=form.elements[name];
+    change(control,pickOne([...control.options]).value);
+  }
+  const addons=[...form.querySelectorAll(".addon-card")];
+  const forced=pickOne(addons);
+  for (const card of addons) {
+    const toggle=card.querySelector('input[type="checkbox"]');
+    toggle.checked=card===forced || Math.random()<.42;
+    toggle.dispatchEvent(new Event("change",{bubbles:true}));
+    if (toggle.checked) for (const color of card.querySelectorAll('input[type="color"]')) change(color,randomColor());
+  }
+  const palette=new Set();
+  for (const color of form.querySelectorAll('input[name^="color-"]')) {
+    let value;
+    do {value=randomColor();} while (palette.has(value));
+    palette.add(value);
+    change(color,value);
+  }
+  const cars=[...form.querySelectorAll("select[data-fuel]")];
+  const remaining=cars.length ? [...cars[0].options].map(option=>option.value) : [];
+  for (const car of cars) change(car,remaining.splice(Math.floor(Math.random()*remaining.length),1)[0]);
+});
 
 async function poll() {
   clearTimeout(pollTimer);
@@ -523,7 +571,9 @@ async function poll() {
   resumeButton.hidden = !["prepared", "preview", "stale_preview", "assistant_required", "error", "interrupted", "cancelled"].includes(status.state);
   const retry = ["assistant_required", "error", "interrupted", "cancelled"].includes(status.state);
   document.querySelector("#retry-feedback-option").hidden = !retry || !status.retry_feedback;
-  document.querySelector("#retry-native-approval-option").hidden = !retry || !status.needs_native_approval;
+  document.querySelector("#retry-native-approval-option").hidden =
+    status.state === "running" || !status.repeat_needs_native_approval;
+  document.querySelector("#repeat-job").hidden = status.state === "running";
   resumeButton.textContent = ["assistant_required", "error"].includes(status.state) ? "Повторить этап" : "Продолжить сборку";
   refreshCashier.hidden = status.state !== "stale_preview" || status.config.lab !== "6";
   downloadButton.hidden = status.state !== "complete";
@@ -671,6 +721,22 @@ resumeButton.addEventListener("click", async () => {
     retryFeedback.value = "";
     await poll();
   } catch (error) { showError(error); resumeButton.hidden = false; }
+});
+
+const repeatJob = document.querySelector("#repeat-job");
+repeatJob.addEventListener("click", async () => {
+  const source = jobId;
+  if (!source || visibleJobState === "running") return;
+  repeatJob.disabled = true;
+  try {
+    const response = await api("/api/jobs/" + source + "/repeat", {
+      native_approval: !document.querySelector("#retry-native-approval-option").hidden && retryNativeApproval.checked,
+    });
+    const {id} = await response.json();
+    if (source === jobId) await openJob(id);
+    else await showHistory();
+  } catch (error) { showError(error); }
+  finally { repeatJob.disabled = false; }
 });
 
 document.querySelector("#delete-job").addEventListener("click", () => {

@@ -182,6 +182,7 @@ class Jobs:
         result["mode"]=mode
         result["retry_feedback"]=early and recorded.get("archive",{}).get("state")!="active"
         result["needs_native_approval"]=early and status.get("native_approval") is not True
+        result["repeat_needs_native_approval"]=status.get("native_approval") is not True
         result["steps"]=steps
         result["has_report_photo"]=bool(config.get("photo"))
         result["config"]={key:value for key,value in config.items() if key!="photo"}
@@ -201,13 +202,20 @@ class Jobs:
                             "config":{key:config.get(key,"") for key in ("lab","student","group","variant")}})
         return history
 
-    def begin(self, config, mode, key=None, *, feedback="", native_approval=False, stage=None):
+    def begin(self, config, mode, key=None, *, feedback="", native_approval=False, stage=None, repeat_from=None):
         with self.lock:
             if self.active:
                 raise RuntimeError("Дождитесь завершения текущей сборки")
             created=datetime.now(timezone.utc).isoformat()
             previous=None
             if key is None:
+                if repeat_from is not None:
+                    source=self.status(repeat_from)
+                    config=source["config"]
+                    mode="full"
+                    if not (native_approval is True or source.get("native_approval") is True):
+                        raise ValueError("Разрешите настольный AnyLogic для повторной сборки")
+                    native_approval=True
                 key=uuid.uuid4().hex
                 config=config_from(config)
             else:
@@ -233,7 +241,9 @@ class Jobs:
                 if previous["state"] in {"assistant_required","cancelled"}:
                     mode=previous.get("mode","full")
                 native_approval=native_approval is True or previous.get("native_approval") is True
-            if int(config["lab"])<=3 and stage not in {"assignment","archive"} and native_approval is not True:
+            needs_desktop=(int(config["lab"])<=3 and stage not in {"assignment","archive"} or
+                           config["lab"]=="7" and mode=="full" and stage in {None,"7.1 · прогоны","report"})
+            if needs_desktop and native_approval is not True:
                 raise ValueError("Разрешите AnyLab запускать модели этой сборки в настольном AnyLogic")
             directory=self.root/key
             directory.mkdir(exist_ok=True)
@@ -446,6 +456,7 @@ def handler(jobs, token, authority):
             try:
                 path=urlsplit(self.path).path
                 retry=re.fullmatch(fr"/api/jobs/({JOB_ID})/resume",path)
+                repeat=re.fullmatch(fr"/api/jobs/({JOB_ID})/repeat",path)
                 cashier=re.fullmatch(fr"/api/jobs/({JOB_ID})/cashier-preview",path)
                 cancel=re.fullmatch(fr"/api/jobs/({JOB_ID})/cancel",path)
                 remove=re.fullmatch(fr"/api/jobs/({JOB_ID})/delete",path)
@@ -455,6 +466,17 @@ def handler(jobs, token, authority):
                     return
                 if cancel:
                     self.result(jobs.cancel(cancel[1]))
+                    return
+                if repeat:
+                    size=int(self.headers.get("Content-Length","0"))
+                    if not 0<=size<=1024:
+                        raise ValueError("Недопустимый запрос на повтор сборки")
+                    data=json.loads(self.rfile.read(size)) if size else {}
+                    if not isinstance(data,dict):
+                        raise ValueError("Ожидается объект настроек")
+                    status=jobs.begin(None,"full",repeat_from=repeat[1],
+                                      native_approval=data.get("native_approval") is True)
+                    self.result({"id":status["id"]},HTTPStatus.ACCEPTED)
                     return
                 if retry:
                     size=int(self.headers.get("Content-Length","0"))

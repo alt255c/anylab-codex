@@ -1,9 +1,12 @@
 from pathlib import Path
+from itertools import combinations
 import unittest
 
 from models import child, children, load
 from bridge.anylogic import field
-from orthogonal_diagrams import align_diagrams, xy
+from orthogonal_diagrams import align_diagrams, axis, xy
+from diagram_routing import STATION_CLEARANCE, WireGrid, arrange_station_diagram, block_box, overlaps
+from station_layout import use_direct_fuel_supply
 
 
 class OrthogonalDiagrams(unittest.TestCase):
@@ -35,3 +38,79 @@ class OrthogonalDiagrams(unittest.TestCase):
                     if field(n,"Name") == "связь1996200000133")
         points = [xy(p) for p in children(child(link,"Points"),"Point")]
         self.assertEqual(points,[(13,0),(173,0)])
+
+    def test_routes_avoid_obstacles_and_keep_separate_lanes(self):
+        obstacle=(20,-10,60,10)
+        start,end=(0,0),(80,0)
+        grid=WireGrid([obstacle],[start,end])
+        first=grid.route(start,end)
+        self.assertIsNotNone(first)
+        grid.reserve(first)
+        second=grid.route(start,end)
+        self.assertIsNotNone(second)
+        for a,b in zip(second,second[1:]):
+            self.assertFalse(overlaps(a,b,obstacle))
+            self.assertNotIn(tuple(sorted((a,b))),grid.used)
+
+    def test_station_wires_do_not_cross_unrelated_block_icons(self):
+        _,model=load(self.templates / "6.2" / "1" / "Model.alp")
+        main=next(n for n in model.getElementsByTagName("ActiveObjectClass") if field(n,"Name")=="Main")
+        align_diagrams(model)
+        arrange_station_diagram(main)
+        self.assertEqual(align_diagrams(model),0)
+        blocks={field(n,"Name"):block_box(n) for n in children(child(main,"EmbeddedObjects"),"EmbeddedObject")}
+        clearance=STATION_CLEARANCE-1
+        routes={}
+        for link in children(child(main,"Connectors"),"Connector"):
+            if field(link,"PresentationFlag")=="false":
+                continue
+            ports=[child(link,f"{side}EmbeddedObjectReference") for side in ("Source","Target")]
+            if any(ref is None for ref in ports):
+                continue
+            attached={field(ref,"ItemName") for ref in ports}
+            origin=xy(link)
+            points=[tuple(a+b for a,b in zip(origin,xy(p))) for p in children(child(link,"Points"),"Point")]
+            pins={tuple(field(child(link,side+kind+"Reference"),"ItemName") for kind in ("EmbeddedObject","ConnectableItem"))
+                  for side in ("Source","Target")}
+            routes[field(link,"Name")]=(points,pins)
+            for a,b in zip(points,points[1:]):
+                self.assertTrue(a[0]==b[0] or a[1]==b[1],field(link,"Name"))
+                for name,box in blocks.items():
+                    if name not in attached:
+                        l,t,r,d=box
+                        self.assertFalse(overlaps(a,b,(l-clearance,t-clearance,r+clearance,d+clearance)),
+                                         (field(link,"Name"),name))
+        for name in ("связь1996200000267","связь1996200000275","связь1996200000295","connector38"):
+            points,_=routes[name]
+            self.assertEqual(len(points),2,name)
+            self.assertEqual(points[0][1],points[1][1],name)
+        for (name,(points,pins)),(other,(line,other_pins)) in combinations(routes.items(),2):
+            for a,b in zip(points,points[1:]):
+                direction=axis(a,b)
+                if direction is None:
+                    continue
+                for c,d in zip(line,line[1:]):
+                    if axis(c,d)!=direction or abs(a[1-direction]-c[1-direction])>1e-6:
+                        continue
+                    shared=min(max(a[direction],b[direction]),max(c[direction],d[direction]))-max(
+                        min(a[direction],b[direction]),min(c[direction],d[direction]))
+                    self.assertLessEqual(shared,STATION_CLEARANCE+31 if pins & other_pins else 1e-6,(name,other))
+
+        use_direct_fuel_supply(main)
+        affected={"очередьКассы2","ожиданиеВодителя"}
+        simplified={"connector4","connector5","connector21","link1778677226394",
+                    "связь1996200000277","связь1996200000279"}
+        for link in children(child(main,"Connectors"),"Connector"):
+            if field(link,"PresentationFlag")=="false":
+                continue
+            attached={field(child(link,side+"EmbeddedObjectReference"),"ItemName") for side in ("Source","Target")}
+            origin=xy(link)
+            points=[tuple(a+b for a,b in zip(origin,xy(p))) for p in children(child(link,"Points"),"Point")]
+            if field(link,"Name") in simplified:
+                self.assertTrue(all(abs(a[0]-b[0])+abs(a[1]-b[1])>=12 for a,b in zip(points,points[1:])),
+                                (field(link,"Name"),points))
+            for name in affected-attached:
+                l,t,r,b=blocks[name]
+                self.assertFalse(any(overlaps(a,c,(l-clearance,t-clearance,r+clearance,b+clearance))
+                                     for a,c in zip(points,points[1:])),
+                                 (field(link,"Name"),name))

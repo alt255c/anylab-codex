@@ -57,7 +57,7 @@ def config_from(raw):
         raise ValueError("Ожидается объект настроек")
     lab = str(raw.get("lab", ""))
     if lab not in LABS:
-        raise ValueError("Выберите лабораторную от 1 до 6")
+        raise ValueError("Выберите лабораторную от 1 до 7")
     preset = LABS[lab]
     composition=raw.get("composition","")
     if not isinstance(composition,str) or composition and composition not in preset.get("compositions",{}):
@@ -65,6 +65,13 @@ def config_from(raw):
     combination=preset.get("compositions",{}).get(composition,{})
     raw={**combination,**raw}
     config = {"lab": lab}
+    from studio_languages import LANGUAGES
+    for key in ("model_language","report_language"):
+        language=raw.get(key,"ru")
+        if not isinstance(language,str) or language not in LANGUAGES:
+            raise ValueError("Выберите русский, английский или японский язык")
+        if language!="ru":
+            config[key]=language
     from studio_codex_options import normalize
     config["codex"]=normalize(raw.get("codex",{}))
     for item, limit in {"student": 80, "group": 30, "teacher": 80, "variant": 8,
@@ -89,14 +96,18 @@ def config_from(raw):
     config.update(template=template,addons=list(dict.fromkeys(addons)))
     from studio_addons import normalize as normalize_addons
     addon_options=normalize_addons(lab,raw.get("addon_options",{}),config["addons"])
-    if int(lab)>=4:
+    if lab in {"4","5","6"}:
         config["addon_options"]=addon_options
     config["composition"]=composition
     if lab=="6":
         tanker=raw.get("tanker",True)
+        tanks=raw.get("tanks",True)
         if type(tanker) is not bool:
             raise ValueError("Бензовоз можно включить или отключить")
-        config["tanker"]=tanker
+        if type(tanks) is not bool:
+            raise ValueError("Резервуары можно включить или отключить")
+        config["tanks"]=tanks
+        config["tanker"]=tanker and tanks
     from studio_video_editor import normalize_plans
     config["video_plans"]=normalize_plans(raw.get("video_plans",{}),preset["tasks"],config.get("tanker",True))
     for name, choices in preset.get("choices",{}).items():
@@ -181,11 +192,14 @@ def camera_plan(model_path, part, hold):
 
 
 def catalog():
+    from lab7 import definitions
     from studio_addons import FIELDS, GROUPS
     from studio_video_editor import editor_catalog
     return {lab:{**preset,"variants":variants_for(lab),
                  **({"video_editor":editor_catalog(preset["tasks"]), "addon_groups":GROUPS[lab],
-                     "addon_fields":FIELDS[lab]} if int(lab)>=4 else {})} for lab,preset in LABS.items()}
+                     "addon_fields":FIELDS[lab]} if lab in {"4","5","6"} else {}),
+                 **({"variant_titles":{key:value["title"] for key,value in definitions().items()}}
+                    if lab=="7" else {})} for lab,preset in LABS.items()}
 
 
 def save_json(path, data):
@@ -257,6 +271,7 @@ def create_report(config, measurements, captures, directory, text, shot_labels=N
     from metro_report import title_page, plot
     from pdf_export import export_pdf
     from report_typography import normalize_dashes
+    from studio_languages import export_document
     if config["lab"]=="4":
         from tempfile import TemporaryDirectory
         from metro_report import metro_document
@@ -269,9 +284,7 @@ def create_report(config, measurements, captures, directory, text, shot_labels=N
             docx=Path(staging)/"Отчёт.docx"
             pdf=docx.with_suffix(".pdf")
             normalize_dashes(document)
-            document.save(docx)
-            export_pdf(docx,pdf,engine="native")
-            validate_title(config,docx,pdf)
+            export_document(document,config,docx,directory/"Рабочие файлы"/"Перевод отчёта",export_pdf,validate_title)
             copy_atomic(docx,directory/docx.name)
             copy_atomic(pdf,directory/pdf.name)
         return
@@ -349,7 +362,8 @@ def create_report(config, measurements, captures, directory, text, shot_labels=N
                 points=[{key:float(row[header.index(key)]) for key in keys} for row in rows]
                 caption="Объём обработки при разной интенсивности подачи" if is_conveyor else "Число обслуженных машин при разной интенсивности потока"
                 picture(plot(points,x,(y,),group,x_unit="кор./мин" if is_conveyor else "авт./ч",
-                             y_label="Коробок за прогон" if is_conveyor else "Автомобилей за прогон"),caption)
+                             y_label="Коробок за прогон" if is_conveyor else "Автомобилей за прогон",
+                             language=config.get("report_language","ru")),caption)
         if part=="5.2":
             from docx.oxml import OxmlElement
             from docx.oxml.ns import qn
@@ -390,9 +404,7 @@ def create_report(config, measurements, captures, directory, text, shot_labels=N
         docx=Path(staging)/"Отчёт.docx"
         pdf=docx.with_suffix(".pdf")
         normalize_dashes(document)
-        document.save(docx)
-        export_pdf(docx,pdf,engine="native")
-        validate_title(config,docx,pdf)
+        export_document(document,config,docx,directory/"Рабочие файлы"/"Перевод отчёта",export_pdf,validate_title)
         copy_atomic(docx,directory/docx.name)
         copy_atomic(pdf,directory/pdf.name)
 
@@ -415,7 +427,7 @@ def validate_archive(package, tasks, lab):
         if len(models) != 1:
             raise ValueError(f"{task} · в архиве нужен один ALP")
         expected_models.update(models)
-        if lab >= 4:
+        if 4 <= lab <= 6:
             expected_videos.add(prefix / "Демонстрация.mp4")
             if not any(path.is_relative_to(prefix / "3d") and paths[path].file_size for path in paths):
                 raise ValueError(f"{task} · в архиве отсутствуют 3D-ресурсы")
@@ -423,6 +435,14 @@ def validate_archive(package, tasks, lab):
         actual = {path for path in paths if path.suffix.lower() == suffix}
         if actual != wanted or any(paths[path].file_size == 0 for path in actual):
             raise ValueError(f"Проверьте количество и расположение файлов {suffix} в ZIP")
+    if lab==7:
+        from lab7_histogram import DATA, FIGURE, ORIGINAL
+        evidence=PurePosixPath("Проверка")
+        for name in (DATA,FIGURE,ORIGINAL,"Эксперименты AnyLogic.csv","Протокол потока AnyLogic.csv",
+                     "Условие варианта.txt","Листинг модели AnyLogic.txt","Блок-схема AnyLogic.png"):
+            item=paths.get(evidence/name)
+            if not item or item.file_size==0:
+                raise ValueError(f"В ZIP ЛР7 отсутствует «{name}»")
     if package.testzip() is not None:
         raise RuntimeError("ZIP не прошёл проверку целостности")
 
@@ -570,7 +590,7 @@ def assemble_lab3_report(config,work,target,data):
         copy_atomic(receipt_path,target/"Проверка"/RECEIPT)
 
 
-def publish_archive(content, archive, lab):
+def publish_archive(content, archive, lab, report_directory=None):
     content=content.resolve()
     tmp=archive.with_suffix(".tmp")
     paths=[content/"Отчёт.docx",content/"Отчёт.pdf"]
@@ -582,7 +602,8 @@ def publish_archive(content, archive, lab):
             for path in paths:
                 if not path.resolve().is_relative_to(content):
                     raise ValueError(f"Файл вне каталога комплекта: {path.name}")
-                package.write(path,path.relative_to(content).as_posix(),
+                source=report_directory/path.name if report_directory and path in paths[:2] else path
+                package.write(source,path.relative_to(content).as_posix(),
                               compress_type=zipfile.ZIP_STORED if path.suffix==".mp4" else None)
         with zipfile.ZipFile(tmp) as package:
             validate_archive(package,tasks,int(lab))
@@ -593,6 +614,10 @@ def publish_archive(content, archive, lab):
 
 def build_steps(config, mode):
     lab=config["lab"]
+    if lab=="7":
+        return [("models","Подготовка модели варианта")]+([] if mode=="prepare" else [
+            ("7.1 · прогоны","7.1 · Эксперименты и гистограмма AnyLogic"),("report","Отчёт DOCX и PDF"),
+            ("archive","Проверка и упаковка ZIP")])
     if int(lab)<=3:
         return [("assignment", "Условия и параметры варианта"),
                 *((part, f"{part} · Модель и эксперименты") for part in LABS[lab]["tasks"]),
@@ -631,6 +656,8 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
         previous.setdefault("speed",0)
         previous.setdefault("idea","")
         previous.setdefault("codex",{})
+        if config["lab"]=="6":
+            previous.setdefault("tanks",True)
         if "addon_options" in config:
             previous.setdefault("addon_options",{})
         if config["lab"]=="4":
@@ -668,10 +695,74 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
                 progress(step,"done")
         return checkpoints[name]
 
+    if config["lab"]=="7":
+        from lab7 import make_model, report, run_cases
+        from lab7_editor import editor_figure
+        from lab7_study import REVISION, plan as study_plan
+        from studio_languages import localize_models
+        if preview_only:
+            raise ValueError("Для ЛР7 выберите подготовку модели или полный комплект")
+        variant=int(config["variant"])
+        model=root/"7.1"/f"ЛР7 вариант {variant:02}.alp"
+        evidence=root/"Проверка"
+        evidence.mkdir(exist_ok=True)
+        if stage in {"models","7.1 · прогоны","report"}:
+            order=("models","7.1 · прогоны","report","archive")
+            for key in order[order.index(stage)+1:]:
+                checkpoints.pop(key,None)
+
+        def prepare_lab7():
+            note(f"Подготовка модели · вариант {variant}")
+            make_model(variant,model,config["seed"],config)
+            localize_models({"7.1":model},config,data/"Перевод модели",note)
+            checkpoints["Версия исследования ЛР7"]=REVISION
+            return {"7.1":str(model)}
+
+        if "Модели" in checkpoints and checkpoints.get("Версия исследования ЛР7")!=REVISION:
+            if stage in {"report","archive"}:
+                raise ValueError("Для отчёта по слайдам 22–23 повторите этап «7.1 · Эксперименты и гистограмма AnyLogic»")
+            for key in ("Модели","7.1 · прогоны","report","archive"):
+                checkpoints.pop(key,None)
+            if stage=="7.1 · прогоны":
+                checkpoints["Модели"]=prepare_lab7()
+                save_json(completed_path,checkpoints)
+        models=once("Модели",prepare_lab7,"models")
+        if prepare_only:
+            return {"state":"prepared","models":models}
+
+        def measure_lab7():
+            count=len(study_plan(variant,config["seed"]))
+            note(f"ЛР7 · {count} прогонов и гистограмма в настольном AnyLogic")
+            return run_cases(model,variant,config["seed"],evidence,data,note)
+
+        def report_lab7():
+            note("Снимок схемы Main в редакторе AnyLogic")
+            figure=editor_figure(model,evidence,data)
+            note("Оформление отчёта ЛР7")
+            report(config,measurements,figure,root,data)
+            return True
+
+        def archive_lab7():
+            note("Проверка комплекта ЛР7")
+            publish_archive(root,root/"Комплект.zip","7")
+            return str(root/"Комплект.zip")
+
+        measurements=once("7.1 · прогоны",measure_lab7,"7.1 · прогоны") if stage not in {"archive"} else None
+        if stage!="archive":
+            once("report",report_lab7,"report")
+        if stage=="archive":
+            progress(stage,"active")
+            archive=archive_lab7()
+            progress(stage,"done")
+        else:
+            archive=once("archive",archive_lab7,"archive")
+        return {"state":"complete","archive":archive,"models":models,"photos":{}}
+
     if int(config["lab"])<=3:
         if prepare_only or preview_only:
             raise ValueError("ЛР1–3 собираются целиком через Codex")
         from studio_codex import do_early_lab
+        from studio_languages import early_report_translation
         work=data/"Задание Codex"
         target=work/"Комплект"
         steps=build_steps(config,"full")
@@ -687,7 +778,8 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
         if stage=="archive":
             progress(stage,"active")
             validate_early_report(config,target)
-            publish_archive(target,root/"Комплект.zip",config["lab"])
+            translated=early_report_translation(target,config,work/"Перевод отчёта")
+            publish_archive(target,root/"Комплект.zip",config["lab"],translated)
             progress(stage,"done")
             return {"state":"complete","archive":str(root/"Комплект.zip")}
         if stage:
@@ -712,6 +804,7 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
                 else:
                     normalize_early_report(target,data)
                     validate_early_report(config,target)
+                early_report_translation(target,config,work/"Перевод отчёта")
             progress(stage,"done")
             raise StageDone
 
@@ -726,10 +819,11 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
             else:
                 normalize_early_report(target,data)
             validate_early_report(config,target)
+            translated=early_report_translation(target,config,work/"Перевод отчёта")
             progress("report","done")
             progress("archive","active")
             note("Проверка и упаковка ZIP")
-            publish_archive(target,root/"Комплект.zip",config["lab"])
+            publish_archive(target,root/"Комплект.zip",config["lab"],translated)
             progress("archive","done")
             return models
 
@@ -745,8 +839,10 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
 
     def prepare():
         import tempfile
+        from studio_languages import localize_models
         attempt=Path(tempfile.mkdtemp(prefix="модели-",dir=data))
-        return make_models(config,attempt,note)
+        models=make_models(config,attempt,note)
+        return models if config["idea"] else localize_models(models,config,data/"Перевод моделей",note)
 
     model_key="Модели ЛР4 · отделка платформ" if config["lab"]=="4" else "Модели"
     old_metro_keys={"Модели","Модели ЛР4 с посадкой","Модели ЛР4 · планировки станций","Модели ЛР4 · стены вестибюлей"}
@@ -761,7 +857,8 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
             if stage=="Модели после Codex":
                 import tempfile
                 folder=Path(tempfile.mkdtemp(prefix="доработка-",dir=data))
-            return customize_models(config,models,folder,note)
+            from studio_languages import localize_models
+            return localize_models(customize_models(config,models,folder,note),config,data/"Перевод моделей",note)
         models=once("Модели после Codex",customize,"Модели после Codex")
     if prepare_only:
         return {"state":"prepared","models":models}
@@ -907,7 +1004,8 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
     if preview_only:
         return {"state":"preview","models":models,"photos":captures,"shot_labels":shot_labels,
                 "camera_profile":profile or "tour"}
-    cargo_palette=cargo_chart(models["5.2"],evidence/"Состояния коробок.png") if config["lab"]=="5" else None
+    cargo_palette=cargo_chart(models["5.2"],evidence/"Состояния коробок.png",
+                             config.get("report_language","ru")) if config["lab"]=="5" else None
     note("Отчёт и проверка ZIP")
     progress("report","active")
     report_files=(root/"Отчёт.docx",root/"Отчёт.pdf")
@@ -933,7 +1031,7 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
             "models":{key:str(root/key/Path(path).name) for key,path in models.items()},"photos":captures}
 
 
-def cargo_chart(model_path, out):
+def cargo_chart(model_path, out, language="ru"):
     """Draw a schematic from the actual cargo palette of the built model."""
     from PIL import Image, ImageDraw, ImageFont
     from models import child, load
@@ -949,7 +1047,8 @@ def cargo_chart(model_path, out):
 
     image=Image.new("RGB",(1200,650),"#f2f6f5")
     draw=ImageDraw.Draw(image)
-    font=ImageFont.truetype("arial.ttf",22)
+    from studio_languages import image_font
+    font=image_font(language,22) if language=="ja" else ImageFont.truetype("arial.ttf",22)
     from models import children
     part_shapes=[n for n in children(presentation)
                  if field(n,"DrawMode")=="SHAPE_DRAW_2D"
@@ -974,11 +1073,17 @@ def cargo_chart(model_path, out):
     cards=[("Пустой поддон","pallet"),("Поддон с листом","sheet"),("Деталь","part"),
            ("Обычная открытая","o"),("Обычная упакованная","oc"),("Хрупкая открытая","f"),
            ("Хрупкая упакованная","fc"),("Ручная открытая","m"),("Ручная упакованная","mc")]
+    labels={
+        "en":("Empty pallet","Pallet with sheet","Part","Standard, open","Standard, packed","Fragile, open",
+              "Fragile, packed","Manual, open","Manual, packed"),
+        "ja":("空のパレット","シート付きパレット","部品","通常箱（開）","通常箱（梱包済み）","割れ物箱（開）",
+              "割れ物箱（梱包済み）","手作業箱（開）","手作業箱（梱包済み）"),
+    }
     prefixes={"o":"","f":"fragile_","m":"manual_"}
     for i,(label,state) in enumerate(cards):
         x,y=10+i%3*400,10+i//3*215
         draw.rounded_rectangle((x,y,x+380,y+197),radius=13,fill="white",outline="#b8cdc8",width=2)
-        draw.text((x+20,y+15),label,fill="#193a39",font=font)
+        draw.text((x+20,y+15),labels[language][i] if language in labels else label,fill="#193a39",font=font)
         if state in {"pallet","sheet"}:
             for row in (0,20,40):
                 draw.rectangle((x+119,y+80+row,x+250,y+94+row),fill=tint("palletSlat0"))

@@ -42,17 +42,30 @@ MALL_PALETTES = {
 }
 
 
-def caption_plan(doc, folder, name, station, accent, layout):
+def caption_plan(doc, folder, name, station, accent, layout, config):
     """Install the station-specific plan as the native AnyLogic floor resource."""
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
+    from studio_languages import image_font, translation_table
 
     path=folder/"subway_Kantemirovskaya_scheme.png"
+    language=config.get("model_language","ru")
+    vestibules=("Вестибюль", "Вестибюль 1", "Вестибюль 2")
+    directions=("← Каширская","Царицыно →") if station=="kantemirovskaya" else ("← Путь 1","Путь 2 →")
+    labels=[name,*directions,*vestibules]
     if layout:
-        plan=draw_plan(layout,name,"#"+(accent or "215D56"))
+        labels.extend(["Островная платформа","Платформа 1","Платформа 2","Зал 1","Зал 2",
+                       "Береговые платформы","Две островные платформы · пересадка между линиями"])
+        labels.extend(label for _,(label,_) in layout[3])
+    translations=translation_table(labels,language,folder.parent/"Перевод плана метро",config) if language!="ru" else {}
+    translate=lambda text: translations.get(text,text)
+    font=lambda size: image_font(language,size)
+    if layout:
+        plan=draw_plan(layout,name,"#"+(accent or "215D56"),translate,font)
     else:
         with Image.open(path) as image:
             plan=image.convert("RGB")
-        label_base_plan(plan,name,station,accent,ImageDraw,ImageFont)
+        label_base_plan(plan,translate(name),accent,ImageDraw,font,
+                        tuple(map(translate,(*directions,*vestibules[1:]))))
     filename=f"metro_plan_{station}.png"
     plan.save(folder/filename)
     for tag in ("ClassName","Path"):
@@ -62,7 +75,7 @@ def caption_plan(doc, folder, name, station, accent, layout):
     path.unlink()
 
 
-def label_base_plan(plan,name,station,accent,ImageDraw,ImageFont):
+def label_base_plan(plan,name,accent,ImageDraw,font,labels):
     draw=ImageDraw.Draw(plan)
     scale=plan.width/1000
     def points(*values):
@@ -73,17 +86,12 @@ def label_base_plan(plan,name,station,accent,ImageDraw,ImageFont):
     if accent:
         draw.rectangle(points(297,151,730,177),fill="#"+accent)
         draw.rectangle(points(297,258,730,283),fill="#"+accent)
-    try:
-        title=ImageFont.truetype("DejaVuSans.ttf",round(20*scale))
-    except OSError:
-        title=ImageFont.truetype("arial.ttf",round(20*scale))
+    title=font(round(20*scale))
     small=title.font_variant(size=round(14*scale))
     if title.getlength(name)>410*scale:
         title=title.font_variant(size=max(8,int(title.size*410*scale/title.getlength(name))))
     draw.text(points(516,220),name,font=title,fill="#174e3c",anchor="mm")
-    labels=("← Каширская","Царицыно →") if station=="kantemirovskaya" else ("← Путь 1","Путь 2 →")
-    for coordinate,label in zip(((296,136),(618,297),(150,24),(702,26)),
-                                (*labels,"Вестибюль 1","Вестибюль 2")):
+    for coordinate,label in zip(((296,136),(618,297),(150,24),(702,26)),labels):
         draw.text(points(*coordinate),label,font=small,fill="#174e3c",anchor="lm")
 
 
@@ -107,7 +115,7 @@ def apply_metro_preset(main, part, config, editor, runtime, model_folder):
         put(wall,"ZHeight","34" if name.startswith("metroPassageWall") or name in
             {"wall","wall1","wall2","wall3","wall4","wall5"} else "27")
     add_boarding(scene,editor,side_platforms=bool(layout and layout[0]=="side"))
-    caption_plan(editor.doc,model_folder,station_label,station,colors.get("metro_accent"),layout)
+    caption_plan(editor.doc,model_folder,station_label,station,colors.get("metro_accent"),layout,config)
 
     def color(value):
         return str(int(value, 16)-2**24)

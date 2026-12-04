@@ -34,6 +34,7 @@ class WorkspaceIsolation(unittest.TestCase):
 
     def test_metric_root_may_be_explicit_or_implicit(self):
         self.assertEqual(metric_expression("root.orders + root.errors","MODEL"),"MODEL.orders + MODEL.errors")
+        self.assertEqual(metric_expression("root.orders + root.errors","root"),"root.orders + root.errors")
         self.assertEqual(metric_expression("orders.size()","MODEL"),"MODEL.orders.size()")
         self.assertEqual(metric_expression('lookup("root.orders")',"MODEL"),'MODEL.lookup("root.orders")')
 

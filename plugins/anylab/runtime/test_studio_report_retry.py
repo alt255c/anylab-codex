@@ -6,8 +6,39 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from studio_build import Lab3ReportError, build, build_steps
+from studio_build import Lab3ReportError, build, build_steps, config_from
 from studio_web import Jobs, run_job
+
+
+class RepeatBuildTests(unittest.TestCase):
+    def test_repeat_starts_full_build_in_new_directory(self):
+        config=config_from({"lab":"6","student":"Студент","group":"Группа","tanks":False,"seed":123,
+                            "model_language":"ja","report_language":"en",
+                            "video_plans":{"6.2":[{"title":"План","duration":8,"action":{"tab":"2d"}}]}})
+        with TemporaryDirectory() as directory:
+            jobs=Jobs(directory)
+            source=jobs.root/("a"*32)
+            source.mkdir()
+            status_path=source/"Статус.json"
+            original=json.dumps({"id":source.name,"state":"complete","mode":"full","config":config,
+                                 "native_approval":True,"steps":{"models":{"state":"done"}}})
+            status_path.write_text(original,encoding="utf-8")
+            checkpoint=source/"Результат"
+            checkpoint.mkdir()
+            (checkpoint/"Комплект.zip").write_bytes(b"original")
+            with patch("studio_web.BuildProcess") as worker, patch("studio_web.threading.Thread"):
+                new=jobs.begin(None,"full",repeat_from=source.name)
+                with self.assertRaisesRegex(RuntimeError,"текущей сборки"):
+                    jobs.begin(None,"full",repeat_from=source.name)
+            self.assertNotEqual(new["id"],source.name)
+            self.assertEqual(new["config"],config)
+            self.assertEqual(new["mode"],"full")
+            self.assertNotIn("steps",new)
+            self.assertNotIn("stage",new)
+            self.assertFalse((jobs.root/new["id"]/"Результат").exists())
+            self.assertEqual(status_path.read_text(encoding="utf-8"),original)
+            self.assertEqual((checkpoint/"Комплект.zip").read_bytes(),b"original")
+            self.assertIn(new["id"],worker.call_args.args[0][-1])
 
 
 class Lab3ReportRetryTests(unittest.TestCase):

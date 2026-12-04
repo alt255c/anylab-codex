@@ -184,19 +184,18 @@ def install_layout(scene, editor, station):
     return kind, rectangles, outline, list(zip(numbers,portals))
 
 
-def draw_plan(layout, name, accent):
-    from PIL import Image, ImageDraw, ImageFont
+def draw_plan(layout, name, accent, translate=None, font_factory=None):
+    from PIL import Image, ImageDraw
+    from studio_languages import image_font
 
+    translate=translate or (lambda text:text)
     kind,rectangles,outline,portals=layout
     width,height=1900,1100
     image=Image.new("RGB",(width,height),"#FFFFFF")
     draw=ImageDraw.Draw(image)
     def scaled(point):
         return tuple(round(value/2) for value in point)
-    try:
-        font=ImageFont.truetype("DejaVuSans.ttf",29)
-    except OSError:
-        font=ImageFont.truetype("arial.ttf",29)
+    font=font_factory(29) if font_factory else image_font("ru",29)
     small=font.font_variant(size=17)
     for l,t,r,b in rectangles:
         draw.rectangle((scaled((l,t)),scaled((r,b))),fill="#EBF2F0")
@@ -207,7 +206,7 @@ def draw_plan(layout, name, accent):
     }
     for top,bottom,label in floors[kind]:
         draw.rectangle((scaled((1115,top)),scaled((2780,bottom))),fill="#CEE0DC")
-        draw.text(scaled((1947,(top+bottom)/2)),label,font=small,fill="#335354",anchor="mm")
+        draw.text(scaled((1947,(top+bottom)/2)),translate(label),font=small,fill="#335354",anchor="mm")
     train_y=(980,1120) if kind=="side" else (840,1265)
     if kind=="interchange":
         for y in (770,1360):
@@ -220,13 +219,14 @@ def draw_plan(layout, name, accent):
         for x in (1075,2865):
             for offset in (-12,-6,0,6,12):
                 draw.line((scaled((x+offset,935)),scaled((x+offset,1165))),fill="#A5B9B4",width=2)
-    draw.text(scaled((3350,1050)),"Вестибюль" if rectangles[1][0]==1050 else "Вестибюль 1",
+    draw.text(scaled((3350,1050)),translate("Вестибюль" if rectangles[1][0]==1050 else "Вестибюль 1"),
               font=small,fill="#335354",anchor="mm")
     if rectangles[1][0]!=1050:
-        draw.text(scaled((565,1050)),"Вестибюль 2",font=small,fill="#335354",anchor="mm")
+        draw.text(scaled((565,1050)),translate("Вестибюль 2"),font=small,fill="#335354",anchor="mm")
     for start,end in outline:
         draw.line((scaled(start),scaled(end)),fill="#335354",width=2)
     for number,(label,(start,end)) in portals:
+        label=translate(label)
         a,b=scaled(start),scaled(end)
         draw.line((a,b),fill=accent,width=6)
         x,y=(a[0]+b[0])/2,(a[1]+b[1])/2
@@ -235,8 +235,8 @@ def draw_plan(layout, name, accent):
         draw.text((x,y),str(number),font=small,fill="white",anchor="mm")
         tx=max(12,min(width-12-small.getlength(label),x+19))
         draw.text((tx,y+16),label,font=small,fill="#203D40",anchor="lm")
-    draw.text((width/2,85),name,font=font,fill="#203D40",anchor="mm")
+    draw.text((width/2,85),translate(name),font=font,fill="#203D40",anchor="mm")
     details={"side":"Береговые платформы","island":"Островная платформа",
              "interchange":"Две островные платформы · пересадка между линиями"}
-    draw.text((width/2,120),details[kind],font=small,fill="#203D40",anchor="mm")
+    draw.text((width/2,120),translate(details[kind]),font=small,fill="#203D40",anchor="mm")
     return image

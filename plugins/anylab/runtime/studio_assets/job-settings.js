@@ -6,6 +6,7 @@ window.jobSettings = (() => {
   const content = document.querySelector("#job-settings-content");
   const modes = {full: "Полный комплект", prepare: "Подготовка моделей", preview: "3D-предпросмотр",
     cashier_preview: "Предпросмотр касс 6.2"};
+  const languages = {ru:"Русский",en:"English",ja:"日本語"};
   const choiceLabels = {metro_station: "Станция метро", mall: "Торговый центр (4.2)", layout: "Трасса конвейера",
     component: "Деталь"};
   const colorLabels = {metro_walls: "Стены метро", metro_accent: "Пути и акценты метро",
@@ -97,7 +98,8 @@ window.jobSettings = (() => {
       if (step.triggers?.length) {
         const cues = element("ul");
         for (const cue of step.triggers) {
-          cues.append(element("li", (video.events?.[cue.event] ?? cue.event) + " → " + describeAction(cue.action,video)));
+          cues.append(element("li", (video.events?.[cue.event] ?? cue.event) +
+            (cue.delay ? " · через " + number.format(cue.delay) + " с" : "") + " → " + describeAction(cue.action,video)));
         }
         item.append(cues);
       }
@@ -119,6 +121,8 @@ window.jobSettings = (() => {
       ["Лабораторная", "ЛР" + c.lab + (course.title ? " · " + course.title : "")],
       ["Режим сборки", modes[status.mode] ?? status.mode ?? "Режим не сохранён"],
       ...(c.variant ? [["Вариант", c.variant]] : []),
+      ["Язык подписей ALP",languages[c.model_language ?? "ru"]],
+      ["Язык отчёта",languages[c.report_language ?? "ru"]],
     ]);
     if (!early) {
       const scene = [
@@ -130,7 +134,10 @@ window.jobSettings = (() => {
       }
       if (c.station) scene.push(["Текст станции", c.station]);
       if (c.sign) scene.push(["Текст вывески", c.sign]);
-      if (String(c.lab) === "6") scene.push(["Бензовоз", c.tanker === false ? "Отключён" : "Включён"]);
+      if (String(c.lab) === "6") {
+        scene.push(["Резервуары", c.tanks === false ? "Отключены · прямая подача" : "Включены"]);
+        scene.push(["Бензовоз", c.tanker === false ? "Отключён" : "Включён"]);
+      }
       for (const [id, value] of Object.entries(c.colors ?? {})) scene.push([colorLabels[id] ?? id, color(value)]);
       for (const [fuel, id] of Object.entries(c.car_colors ?? {})) {
         const label = course.car_colors?.fuels?.[fuel]?.[0] ?? fuel;

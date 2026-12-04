@@ -56,6 +56,7 @@ LABS = {
           "car_colors": {"fuels":STATION_FUELS,
                          "palette":{key:{"label":label,"hex":"#"+hex_color}
                                     for key,(label,hex_color) in CAR_PALETTE.items()}}},
+    "7": {"title":"Вычислительные системы", "templates":{}, "addons":{}, "fields":{}, "tasks":["7.1"]},
 }
 
 
@@ -187,13 +188,15 @@ def decorate(path, key, config):
                 if field(shape,"Name").startswith("sceneMasonry"):
                     put(shape,"FillColor",rgb(tint("wall","A75843")))
     else:
-        from station_layout import fix_station_layout
+        from station_layout import fix_station_layout, use_direct_fuel_supply
         fix_station_layout(doc,model,main)
         if not config.get("tanker",True):
             events=child(main,"Events")
             event=by_name(events,"Event").get("ПроверитьТопливо")
             if event is not None:
                 put(event,"Action","")
+        if not config.get("tanks",True):
+            use_direct_fuel_supply(main)
         from studio_fixtures import decorate_forecourt
         decorate_forecourt(fixture,addons,options)
         if config.get("car_colors"):

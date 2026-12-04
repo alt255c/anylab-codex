@@ -37,8 +37,12 @@
         </nav>
         <section data-settings-panel="scene" aria-label="Сцена">
           <h2>Сцена</h2>
+          <label>Язык подписей ALP<select name="model_language"><option value="ru">Русский</option><option value="en">English</option><option value="ja">日本語</option></select></label>
+          <button type="button" class="secondary" id="randomize-scene" hidden>Рандомизировать</button>
           <label id="composition-option" hidden>Готовая компоновка<select id="composition"></select></label>
-          <label id="tanker-option" hidden><input id="tanker-enabled" type="checkbox" checked> Использовать бензовоз в модели и видео</label>
+          <label id="tanks-option" hidden><input id="tanks-enabled" type="checkbox" checked> Использовать резервуары в модели и видео</label>
+          <label id="tanker-option" hidden><input id="tanker-enabled" type="checkbox" checked aria-describedby="tanker-requirement"> Использовать бензовоз в модели и видео</label>
+          <p id="tanker-requirement" class="hint" hidden>Без резервуаров колонки получают топливо напрямую. Бензовоз не приезжает.</p>
           <fieldset id="template-options"><legend>Оформление</legend><div id="templates" class="options"></div></fieldset>
           <fieldset id="addon-options"><legend>Дополнения</legend><div id="addons"></div></fieldset>
           <div id="details" class="fields"></div>
@@ -62,6 +66,10 @@
           <nav id="video-parts" class="settings-nav" aria-label="Задание для записи"></nav>
           <p id="video-mode" class="hint"></p>
           <p class="hint video-units">Координаты задаются в единицах модели, поворот в градусах. В 2D координаты задают центр кадра.</p>
+          <div class="actions video-actions">
+            <button type="button" class="secondary" id="randomize-video">Рандомизировать</button>
+            <label><input id="randomize-video-full" type="checkbox"> Полная рандомизация</label>
+          </div>
           <div id="video-stages"></div>
           <div class="actions video-actions">
             <button type="button" id="add-video-stage">Добавить этап</button>
@@ -81,6 +89,7 @@
         </section>
         <section data-settings-panel="report" aria-label="Отчёт" hidden>
           <h2>Отчёт</h2>
+          <label>Язык отчёта<select name="report_language"><option value="ru">Русский</option><option value="en">English</option><option value="ja">日本語</option></select></label>
           <div class="fields">
             <label>Студент<input name="student" required maxlength="80" autocomplete="off" placeholder="Фамилия И.О."></label>
             <label>Группа<input name="group" required maxlength="30" autocomplete="off" placeholder="Б24-503"></label>
@@ -136,6 +145,7 @@
           <div id="controls" hidden>
             <button id="stop" type="button" class="secondary" hidden>Остановить сборку</button>
             <button id="resume" type="button" class="secondary">Продолжить сборку</button>
+            <button id="repeat-job" type="button" class="secondary" hidden>Повторить всю сборку</button>
             <button id="refresh-cashier" type="button" class="secondary" hidden>Обновить предпросмотр 6.2</button>
             <button id="download" type="button">Скачать ZIP</button>
             <button id="delete-job" type="button" class="danger" hidden>Удалить сборку</button>

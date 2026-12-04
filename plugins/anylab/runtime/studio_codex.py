@@ -116,6 +116,19 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
         note("Подготовка условий и образца отчёта")
         prepare_lab(int(config["lab"]),prepared,variant=config["variant"] or None,
                     student=config["student"],group=config["group"],teacher=config["teacher"] or None)
+    model_instruction=""
+    language=config.get("model_language","ru")
+    if language!="ru":
+        from studio_languages import LANGUAGES, localize_models
+        checkpoint=prepared/f"model-language-{language}.txt"
+        if not checkpoint.is_file():
+            plan=json.loads((prepared/"lab-plan.json").read_text(encoding="utf-8"))
+            paths={entry["model"]:entry["model"] for task in plan["tasks"] for entry in task["models"]
+                   if entry["kind"]=="alp"}
+            localize_models(paths,config,work/"Перевод моделей",note)
+            checkpoint.write_text(language,encoding="utf-8")
+        model_instruction=(f"Оформляй все видимые подписи модели, кнопок, параметров интерфейса и графиков "
+                           f"на языке {LANGUAGES[language]}. Сохрани имена Java и используй этот язык до получения кадров.\n")
     tasks=[key for key,_ in steps[1:-1]]
     stages="\n".join(f"- {key} — {label}" for key,label in steps)
     report_rules=""
@@ -159,7 +172,7 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 Командный интерфейс: {RUNTIME / 'anylab.py'}. Для вариантов возьми реальные задания и числовые данные из этого плагина.
 Работай в текущем каталоге. Модели положи в «Комплект». {delivery} Сохрани результаты проверок в «Комплект/Проверка».
 Исходные условия, модели и карта полей отчёта уже подготовлены в каталоге «{prepared.name}». Начни с lab-plan.json этого каталога.
-Отчёт обязательно подготовь по встроенному образцу ЛР{config['lab']}. {report_task}
+{model_instruction}Отчёт обязательно подготовь на русском по встроенному образцу ЛР{config['lab']}. {report_task}
 Где по смыслу требуется тире, используй «–» (U+2013). Дефисы и знаки минуса оставляй как в исходных терминах и формулах.
 Для настоящих снимков редактора используй anylogic_desktop.open_editor, anylogic_desktop.capture_editor и anylogic_desktop.close_editor. Открывай готовые ALP из «Комплект», по одной модели за раз. Сначала сними всё окно, просмотри PNG, затем раскрой нужный объект и сними его. При необходимости обрежь исходный кадр через capture_figure. Команды работают с редактором этой сборки и не запускают симуляцию заново. Сохраняй снимки и файлы происхождения в «Комплект/Проверка».
 {report_rules}
@@ -187,6 +200,7 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 def customize_models(config, models, work, note):
     from models import load
     from orthogonal_diagrams import align_diagrams
+    from diagram_routing import arrange_other_diagrams
     work.mkdir(parents=True,exist_ok=True)
     local={}
     for part,source in models.items():
@@ -204,7 +218,8 @@ def customize_models(config, models, work, note):
 """,work,timeout=1200,settings=config.get("codex"))
     for path in local.values():
         doc,model=load(path)
-        if align_diagrams(model):
+        changed = align_diagrams(model)
+        if arrange_other_diagrams(model) or changed:
             pending=Path(path).with_suffix(".tmp")
             pending.write_bytes(doc.toxml(encoding="utf-8"))
             pending.replace(path)
