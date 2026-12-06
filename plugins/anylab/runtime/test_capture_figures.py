@@ -90,3 +90,28 @@ class CaptureFigures(unittest.TestCase):
         with patch('materials.check_reuse', return_value=[]), patch('reference_docx.refill_reference', return_value='passed'):
             self.assertEqual(finish_lab_report(self.root, self.root/'out.docx', {},
                              {'5': str(self.raw), '9': str(self.raw)}), 'passed')
+
+
+class ReferenceCaptionTests(unittest.TestCase):
+    def test_caption_replacement_keeps_sequence_number_in_the_field(self):
+        from copy import deepcopy
+        from docx import Document
+        from reference_docx import fields, refill_reference
+
+        source=Path(__file__).with_name("templates")/"reports/lab-1.docx"
+        paragraphs,_=fields(Document(source))
+        paragraph=next(p for p in paragraphs.values() if p.xpath(".//w:instrText") and
+                       p.xpath("string(.//w:t)").startswith("Рисунок 1 "))
+        with tempfile.TemporaryDirectory() as folder:
+            fixture=Path(folder)/"Шаблон.docx"
+            document=Document()
+            document.element.body.insert(0,deepcopy(paragraph))
+            document.save(fixture)
+            target=Path(folder)/"Отчёт.docx"
+            refill_reference(fixture,target,dict(sha256=digest(fixture),
+                             paragraphs={"1":"Рисунок 1 – Схема модели"},images={}))
+            filled,_=fields(Document(target))
+            caption=filled["1"]
+            self.assertEqual([node.text for node in caption.xpath(".//w:t") if node.text],
+                             ["Рисунок ","1"," – Схема модели"])
+            self.assertIn("SEQ Рисунок",caption.xpath("string(.//w:instrText)"))

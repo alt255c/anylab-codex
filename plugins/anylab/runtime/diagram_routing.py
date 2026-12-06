@@ -178,6 +178,57 @@ def annotation_box(x,y,text,size=13):
     return x-3,y-3,x+max(map(len,lines))*size*.57+4,y+len(lines)*size*1.22+3
 
 
+def intersects(first, second):
+    a,b,c,d=first
+    e,f,g,h=second
+    return a<g and e<c and b<h and f<d
+
+
+def block_labels(blocks, boxes, notes):
+    """Keep editable native names out of neighbouring blocks and labels."""
+    used=[*boxes.values(),*notes]
+    for name,block in blocks.items():
+        label=child(block,"Label")
+        if label is None or field(block,"ShowLabel")=="false":
+            continue
+        x,y=xy(block)
+        dx,dy=xy(label)
+        width=len(name)*7
+        options=[(dx,dy)]
+        options.extend((-(width-20)/2,-step) for step in range(25,126,20))
+        options.extend((-(width-20)/2,step) for step in range(42,123,20))
+        for nx,ny in options:
+            box=annotation_box(x+nx,y+ny,name,12)
+            if not any(intersects(box,other) for other in used):
+                if (nx,ny)!=(dx,dy):
+                    put(label,"X",str(round(nx,2)))
+                    put(label,"Y",str(round(ny,2)))
+                used.append(box)
+                notes.append(box)
+                break
+    return notes
+
+
+def separate_blocks(blocks):
+    """Keep blocks at their coordinates unless their icons intersect."""
+    moves={}
+    occupied=[]
+    for name,block in blocks.items():
+        left,top,right,bottom=block_box(block)
+        move=0
+        while True:
+            overlaps_bottom=[b for l,t,r,b in occupied
+                             if intersects((left,top+move-8,right,bottom+move+8),(l,t,r,b))]
+            if not overlaps_bottom:
+                break
+            move=max(move+1,max(overlaps_bottom)-top+9)
+        occupied.append((left,top+move,right,bottom+move))
+        if move:
+            put(block,"Y",str(xy(block)[1]+move))
+            moves[name]=move
+    return moves
+
+
 def notes_in(owner, bounds):
     l,t,r,b = bounds
     result = []
@@ -289,11 +340,14 @@ def diagram_bounds(boxes):
 def arrange_other_diagrams(model):
     changed=False
     for owner in children(child(model,"ActiveObjectClasses"),"ActiveObjectClass"):
-        blocks={field(b,"Name"):b for b in children(child(owner,"EmbeddedObjects"),"EmbeddedObject")}
-        if blocks and "резервуарАИ92" not in blocks:
-            links, boxes=connector_routes(owner,blocks)
+        blocks={field(b,"Name"):b for b in children(child(owner,"EmbeddedObjects"),"EmbeddedObject")
+                if field(b,"PresentationFlag")!="false"}
+        if blocks and not any(block_type(block)=="local.FuelDispenser" for block in blocks.values()):
+            moves=separate_blocks(blocks) if children(child(owner,"Connectors"),"Connector") else {}
+            links, boxes=connector_routes(owner,blocks,moves)
             if links:
-                reroute(links,boxes.values(),notes_in(owner,diagram_bounds(boxes.values())))
+                notes=block_labels(blocks,boxes,notes_in(owner,diagram_bounds(boxes.values())))
+                reroute(links,boxes.values(),notes)
                 changed=True
 
         states = children(child(owner,"StatechartElements"),"StatechartElement")
@@ -323,6 +377,37 @@ def arrange_other_diagrams(model):
             reroute(links,boxes.values(),notes_in(owner,diagram_bounds(boxes.values())))
             changed=True
     return changed
+
+
+def layout_diagrams(model):
+    """Apply the shared router to the final ALP before opening or recording it."""
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+    from models import load
+    from orthogonal_diagrams import align_diagrams
+
+    path=Path(model).resolve(strict=True)
+    if path.suffix.casefold()!=".alp":
+        raise ValueError("Для выравнивания выберите модель ALP")
+    doc,root=load(path)
+    align_diagrams(root)
+    arrange_other_diagrams(root)
+    for owner in children(child(root,"ActiveObjectClasses"),"ActiveObjectClass"):
+        blocks={field(node,"Name"):node for node in children(child(owner,"EmbeddedObjects"),"EmbeddedObject")
+                if field(node,"PresentationFlag")!="false"}
+        if any(block_type(block)=="local.FuelDispenser" for block in blocks.values()):
+            route_station_wires(owner,blocks)
+    updated=doc.toxml(encoding="utf-8")
+    changed=updated!=path.read_bytes()
+    if changed:
+        with NamedTemporaryFile(dir=path.parent,delete=False) as pending:
+            pending.write(updated)
+        tmp=Path(pending.name)
+        try:
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return {"model":str(path),"changed":changed}
 
 
 def arrange_station_diagram(main):
@@ -389,7 +474,8 @@ def route_station_wires(main, blocks, moves=None):
     visible={name:block for name,block in blocks.items() if field(block,"PresentationFlag")!="false"}
     links,boxes=connector_routes(main,visible,moves,clearance=STATION_CLEARANCE)
     bend_cost=130 if "резервуарАИ92" in visible else 190
-    xs,ys=reroute(links,boxes.values(),notes_in(main,diagram_bounds(boxes.values())),bend_cost=bend_cost)
+    notes=block_labels(visible,boxes,notes_in(main,diagram_bounds(boxes.values())))
+    xs,ys=reroute(links,boxes.values(),notes,bend_cost=bend_cost)
 
     view=next(n for n in children(child(main,"Areas"),"Area") if field(n,"Name")=="viewLogic")
     for tag,value in zip(("X","Y","Width","Height"),(xs[0],ys[0]-45,xs[-1]-xs[0],ys[-1]-ys[0]+45)):

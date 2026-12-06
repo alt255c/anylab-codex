@@ -553,7 +553,7 @@ async function poll() {
   stateLabel.dataset.state = status.state;
   stateLabel.hidden = false;
   document.querySelector("#job-title").textContent = `ЛР${status.config.lab} · ${status.config.student}`;
-  statusLine.textContent = status.message;
+  statusLine.textContent = status.diagnostic ? status.message.split("\n")[0] : status.message;
   const codex = status.config.codex;
   const codexLabel = document.querySelector("#job-codex");
   codexLabel.hidden = !codex?.model;
@@ -563,6 +563,15 @@ async function poll() {
     codex.fast ? "С ускорением" : "Обычный режим",
   ].join(" · ");
   showProgress(status);
+  const diagnosticPanel = document.querySelector("#build-diagnostic");
+  const diagnosticText = document.querySelector("#diagnostic-text");
+  const diagnostic = status.diagnostic ?? "";
+  if (diagnosticText.textContent !== diagnostic) {
+    diagnosticText.textContent = diagnostic;
+    document.querySelector("#copy-diagnostic-state").textContent = "";
+    diagnosticPanel.querySelector("details").open = false;
+  }
+  diagnosticPanel.hidden = !diagnostic;
   window.jobSettings.render(status, catalog, codexOptions);
   showTranscript(status);
   assistantPanel.hidden = status.state !== "assistant_required";
@@ -688,6 +697,25 @@ form.addEventListener("submit", async event => {
       errorMessage.hidden = false;
     }
     showError(error);
+  }
+});
+
+document.querySelector("#copy-diagnostic").addEventListener("click", async () => {
+  const diagnostic = document.querySelector("#diagnostic-text");
+  const message = document.querySelector("#copy-diagnostic-state");
+  const prompt = "Разбери ошибку сборки AnyLab, исправь её причину и проверь упавший этап. Используй сохранённые результаты готовых этапов.";
+  try {
+    await navigator.clipboard.writeText(`${prompt}\n\n${diagnostic.textContent}`);
+    message.textContent = "Скопировано. Вставьте в ChatGPT.";
+  } catch {
+    diagnostic.closest("details").open = true;
+    diagnostic.focus();
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(diagnostic);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    message.textContent = "Нажмите Ctrl+C, чтобы скопировать выделенный текст.";
   }
 });
 

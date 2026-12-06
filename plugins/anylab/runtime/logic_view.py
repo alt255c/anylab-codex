@@ -6,10 +6,12 @@ from bridge.anylogic import field, put
 from conveyor import by_name
 from models import child, children, load
 from orthogonal_diagrams import align_diagrams
+from diagram_routing import arrange_other_diagrams
 
 
 def add_logic_view(editor):
     align_diagrams(editor.model)
+    arrange_other_diagrams(editor.model)
     main=editor.main
     areas=child(main,"Areas")
     if areas is None:

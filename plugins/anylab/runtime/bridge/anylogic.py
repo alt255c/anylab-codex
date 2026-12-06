@@ -122,6 +122,17 @@ def metrics_hook(ex, out, raw, token, root_type):
     hook(ex, "AfterSimulationRunCode", code)
 
 
+def adapt_alp_version(root, build):
+    source_version=root.getAttribute("AlpVersion")
+    if version(source_version) <= version(build):
+        return None
+    if version(source_version)[:2] != version(build)[:2]:
+        raise ValueError(f"ALP {source_version} новее IDE {build}. Нужна совместимая установка AnyLogic.")
+    root.setAttribute("AnyLogicVersion", build)
+    root.setAttribute("AlpVersion", ".".join(build.split(".")[:3]))
+    return source_version
+
+
 def prepare(args, out, result, build, token):
     src = Path(args.model).resolve(strict=True)
     raw = src.read_bytes()
@@ -129,12 +140,7 @@ def prepare(args, out, result, build, token):
     root = doc.documentElement
     result.update(model=str(src), sha256=hashlib.sha256(raw).hexdigest(),
                   model_version=root.getAttribute("AlpVersion"), ide_version=build)
-    if version(result["model_version"]) > version(build):
-        if version(result["model_version"])[:2] != version(build)[:2]:
-            raise ValueError(f"ALP {result['model_version']} новее IDE {build}. Нужна совместимая установка AnyLogic.")
-        original = result["model_version"]
-        root.setAttribute("AnyLogicVersion", build)
-        root.setAttribute("AlpVersion", ".".join(build.split(".")[:3]))
+    if original := adapt_alp_version(root,build):
         result["source_model_version"] = original
         result["compatibility_adjustment"] = f"Подготовлена копия ALP для AnyLogic {build}; исходный файл не изменён."
     model = direct(root, "Model")[0]
@@ -328,8 +334,7 @@ def console_failure(path, offset=0):
                     r"(?:java\.lang\.)?Error: Unresolved compilation problems?|"
                     r"Ошибка при выполнении дискретного события:|Ошибка в модели во время итерации).*$",messages)
     if match:
-        lines=[line.strip() for line in messages[match.start():].splitlines()[:8]]
-        return " | ".join(dict.fromkeys(line for line in lines if line and not line.startswith("at ")))[:950]
+        return messages[match.start():].strip()
     return None
 
 

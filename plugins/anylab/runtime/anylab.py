@@ -50,9 +50,11 @@ def native(args, *, result_path=None):
         try:
             data = json.loads(proc.stdout)
         except ValueError:
-            data = {"stdout": proc.stdout[-4000:], "stderr": proc.stderr[-4000:]}
+            data = {"stdout": proc.stdout, "stderr": proc.stderr}
     if proc.returncode:
-        raise RuntimeError(dumps(data) + (" " + proc.stderr[-1200:] if proc.stderr.strip() else ""))
+        stderr=proc.stderr.strip()
+        included=isinstance(data,dict) and data.get("stderr")==proc.stderr
+        raise RuntimeError(dumps(data) + ("\n" + stderr if stderr and not included else ""))
     return data
 
 
@@ -202,6 +204,9 @@ def prepare_lab(lab, destination, variant=None, root=None, variant_inputs=None,
                 model_path = stage / subdir / alp.name
                 doc, model_xml = load(alp)
                 changed = align_diagrams(model_xml)
+                if task["id"]=="2.1":
+                    from early_delivery import set_ship_probabilities
+                    changed = set_ship_probabilities(model_xml,entry["variant_data"]) or changed
                 if lab == 6:
                     main = next(n for n in children(child(model_xml,"ActiveObjectClasses"),"ActiveObjectClass")
                                 if field(n,"Name") == "Main")
@@ -245,12 +250,8 @@ def finish_lab_report(workspace, destination, paragraphs, images, *, evidence_di
     managed = {}
     if lab3:
         from lab3_report import CONSOLE
-        from lab3_algorithm import render_algorithm
         required_images={key:value for key,value in required_images.items() if key not in CONSOLE}
         images={key:value for key,value in images.items() if key not in CONSOLE}
-        algorithm=render_algorithm(plan)
-        if algorithm is not None:
-            images["4"]=algorithm
         managed={key:item for key,item in required_text.items() if item.get("generated_by")=="anylab"}
     metadata = {"STUDENT":plan["student"], "GROUP":plan["group"],
                 "YEAR":str(date.today().year), "TEACHER":plan.get("teacher") or ""}
@@ -280,7 +281,7 @@ def finish_lab_report(workspace, destination, paragraphs, images, *, evidence_di
     if set(updates) != accepted_text or set(images) != set(required_images):
         missing = sorted(accepted_text - set(updates), key=int)
         missing_images = sorted(set(required_images) - set(images), key=int)
-        raise ValueError(f"Проверьте карту полей. Абзацы: {missing[:24]}. Изображения: {missing_images[:24]}.")
+        raise ValueError(f"Проверьте карту полей. Абзацы: {missing}. Изображения: {missing_images}.")
     if lab3:
         from lab3_report import (check_report_content, console_evidence, format_body, format_tables, restore_model_listings,
                                  normalize_saved_figures, preserve_cover, preserve_legacy_paragraphs, remove_source_notes, write_console_blocks,
@@ -309,10 +310,20 @@ def finish_lab_report(workspace, destination, paragraphs, images, *, evidence_di
             if old and ("заданы в таблице 9" in old or "первая строка результатов" in old.lower()):
                 updates[key]=replacement
     from capture_figures import validate_capture_figure
+    lab1=str(plan.get("lab"))=="1"
+    lab2=str(plan.get("lab"))=="2"
+    early_proof=Path(evidence_directory) if evidence_directory else Path(destination).resolve().parent/"Проверка"
     for key, requirement in required_images.items():
         if requirement.get("source_kind") == "anylogic-window-capture":
             try:
-                validate_capture_figure(images[key])
+                if lab1:
+                    from lab1_report import verify_figure
+                    verify_figure(int(key)-3,images[key],early_proof)
+                elif lab2:
+                    from lab2_report import verify_figure
+                    verify_figure(key,images[key],early_proof)
+                else:
+                    validate_capture_figure(images[key])
             except ValueError as error:
                 caption=requirement.get("field") or f"Иллюстрация {key}"
                 raise ValueError(f"{caption}: нужен снимок настоящих блоков AnyLogic. {error}") from error
@@ -335,11 +346,15 @@ def finish_lab_report(workspace, destination, paragraphs, images, *, evidence_di
         preserve_cover(document)
         format_body(document)
         polish_body(document)
+    if lab1:
+        from lab1_report import format_report
+    else:
+        format_report=format_lab3 if lab3 else None
     result=refill_reference(source,destination,dict(
         sha256=layout["sha256"] if lab3 else plan["report_sha256"], paragraphs=updates, images=images,
         keep_paragraphs=[p["id"] for p in layout["paragraphs"] if p["id"] not in updates],
         keep_images=[p["id"] for p in layout["images"] if p["id"] not in images]),
-        **({"format_document":format_lab3} if lab3 else {}))
+        format_document=format_report)
     if lab3:
         write_receipt(Path(destination).resolve(),images,evidence_directory=evidence_directory)
     return result
@@ -490,6 +505,7 @@ def dispatch(action, params):
     from scenarios import conveyor_scenario, conveyor_capacity
     from lr5_bundle import bundle_lab5
     from capture_figures import capture_figure
+    from diagram_routing import layout_diagrams
     import experiments
     import materials
     import projects
@@ -516,6 +532,7 @@ def dispatch(action, params):
         "sources": lambda: materials.list_sources(CATALOG),
         "search": lambda query, limit=12: materials.search(CATALOG, query, limit),
         "inspect": inspect_model,
+        "layout_diagrams": layout_diagrams,
         "generate": projects.create_project,
         "budget": experiments.budget,
         "calibrate": calibrated_run,
@@ -543,6 +560,8 @@ def dispatch(action, params):
 
 # One schema is shared by the CLI and the tool discovery endpoint.
 COMMANDS = {
+    "layout_diagrams": ("Развести подписи, блоки и провода в готовом ALP перед прогоном и съёмкой.",
+                        ("model",), {"model":"string"}),
     "studio_open": ("Открыть локальную веб-мастерскую для ЛР1–7.", ("destination",), {"destination":"string"}),
     "studio_catalog": ("Показать лабораторные, шаблоны и дополнения веб-мастерской.", (), {}),
     "studio_build": ("Собрать комплект ЛР1–7 или подготовить модели ЛР4–7.", ("raw","destination"),

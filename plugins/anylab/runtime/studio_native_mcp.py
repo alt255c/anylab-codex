@@ -36,10 +36,16 @@ def run_experiment(model, destination, experiment, metrics, capture_result=None)
                 close_job()
     log=destination/"result.json"
     if not log.is_file():
-        raise RuntimeError(stderr.strip() or "AnyLogic завершился без результата запуска")
+        raise RuntimeError(f"AnyLogic · {experiment} · нет файла {log}\n{stderr.strip()}")
     result=json.loads(log.read_text(encoding="utf-8"))
     if proc.returncode or not result.get("finished"):
-        raise RuntimeError(result.get("error") or "Эксперимент AnyLogic не завершился")
+        error=result.get("error") or "Эксперимент AnyLogic не завершился"
+        sources=[f"Результат: {log}"]
+        if result.get("console_log"):
+            sources.append(f"Консоль: {result['console_log']}")
+        if stderr.strip():
+            sources.append(stderr.strip())
+        raise RuntimeError("\n".join([f"AnyLogic · {Path(model).name} · {experiment}",error,*sources]))
     return result
 
 

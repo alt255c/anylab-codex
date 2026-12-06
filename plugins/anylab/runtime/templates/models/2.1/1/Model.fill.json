@@ -1,11 +1,24 @@
 {
   "spec": {
-    "parameters": {}
+    "parameters": {
+      "Main.P": 0.57,
+      "Main.Q": 0.66,
+      "Main.Pmin": 0.2,
+      "Main.Pmax": 0.8,
+      "Main.Pmode": 0.5,
+      "Main.Qmin": 0.5,
+      "Main.Qmax": 0.9,
+      "Main.Qmode": 0.6
+    }
   },
   "block_code": {},
   "experiments": [
     {
-      "name": "Simulation",
+      "name": "FixedProbabilities",
+      "type": "SimulationExperiment"
+    },
+    {
+      "name": "TriangularProbabilities",
       "type": "SimulationExperiment"
     }
   ]

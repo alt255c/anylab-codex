@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import traceback
 from urllib.parse import quote, urlsplit
 import uuid
 import webbrowser
@@ -37,6 +38,39 @@ def early_progress(workspace, steps):
         return set()
     done=data.get("done") if isinstance(data,dict) else None
     return {key for key,_ in steps[:-1] if key in done} if isinstance(done,list) else set()
+
+
+def record_failure(status, error, *, stage=None, stderr=""):
+    active=next((key for key,step in status.get("steps",{}).items() if step["state"]=="active"),None)
+    detail=["".join(traceback.format_exception(error)).strip()]
+    cause=error
+    while cause is not None:
+        if diagnostic:=getattr(cause,"details",""):
+            detail.append(diagnostic)
+        if isinstance(cause,(subprocess.CalledProcessError,subprocess.TimeoutExpired)):
+            for output in (cause.stdout,cause.stderr):
+                if output:
+                    detail.append(output.decode("utf-8",errors="replace") if isinstance(output,bytes) else output)
+        cause=cause.__cause__
+    if stderr:
+        detail.append(stderr)
+    status["failure"]={"step":stage or getattr(error,"step",None) or status.get("stage") or active,
+                       "operation":status.get("message",""),"detail":"\n\n".join(detail)}
+
+
+def build_diagnostic(status, workspace, steps):
+    failure=status.get("failure",{})
+    failed=next((step["label"] for step in steps if step["state"]=="failed"),None)
+    step_key=failure.get("step") or status.get("stage")
+    label=next((step["label"] for step in steps if step["key"]==step_key),failed or step_key)
+    config=status["config"]
+    variant=f", вариант {config['variant']}" if config.get("variant") else ""
+    operation=f"\nОперация: {failure['operation']}" if failure.get("operation") else ""
+    return (f"Ошибка сборки AnyLab Studio · ЛР{config['lab']}{variant}\n"
+            f"Этап: {label or 'не определён'}{operation}\n"
+            f"Рабочая папка: {workspace}\n"
+            f"Код AnyLab: {Path(__file__).parent}\n\n"
+            f"{failure.get('detail') or status['message']}")
 
 
 def run_job(path):
@@ -69,12 +103,16 @@ def run_job(path):
     except StageDone:
         status.update(state="stage_complete",message="Выбранный этап завершён")
     except AssistantHandoff as pending:
+        if pending.__cause__ or pending.details:
+            record_failure(status,pending)
         status.update(state="assistant_required",message=str(pending),assistant_request=pending.prompt)
     except Lab3ReportError as error:
+        record_failure(status,error,stage="report")
         status.update(state="error",stage="report",message=str(error),
                       report_retry="content" if error.refresh_payload else "export")
         status.setdefault("steps",{}).update(report={"state":"failed"},archive={"state":"pending"})
     except Exception as error:
+        record_failure(status,error)
         status.update(state="error",message=str(error))
     save_json(path,status)
 
@@ -121,6 +159,7 @@ class Jobs:
         early=int(config["lab"])<=3
         milestones=early_progress(workspace,plan) if early else set()
         recorded=status.get("steps",{})
+        failed_step=status.get("failure",{}).get("step")
         # An old worker reports one combined step and cannot identify its current task.
         if early and "Комплект Codex" in recorded and not milestones and len(recorded)==1:
             plan=[("Комплект Codex","Модели, эксперименты и отчёт")]
@@ -147,6 +186,8 @@ class Jobs:
                 current="done"
             if current=="active" and status["state"]!="running":
                 current="failed" if status["state"] in {"error","assistant_required"} else "paused"
+            if key==failed_step and status["state"] in {"error","assistant_required"}:
+                current="failed"
             csv_path=stage.get("csv")
             count,total=stage.get("count"),stage.get("total")
             if current=="paused" and not stage and key.startswith("4.2 — "):
@@ -184,6 +225,9 @@ class Jobs:
         result["needs_native_approval"]=early and status.get("native_approval") is not True
         result["repeat_needs_native_approval"]=status.get("native_approval") is not True
         result["steps"]=steps
+        if status["state"]=="error" or (status["state"]=="assistant_required" and status.get("failure")):
+            result["diagnostic"]=build_diagnostic(status,workspace,steps)
+        result.pop("failure",None)
         result["has_report_photo"]=bool(config.get("photo"))
         result["config"]={key:value for key,value in config.items() if key!="photo"}
         return result
@@ -285,6 +329,10 @@ class Jobs:
                     raise ValueError("Этот этап проверяет файлы и упаковывает ZIP без Codex")
                 status["retry"]={"message":feedback,
                                  "refresh":bool(feedback) or (previous["state"]=="error" and not archive_only)}
+                if config["lab"] in {"1","2"} and stage=="report" and previous["state"]=="error" and not feedback:
+                    documents=directory/"Результат"/"Рабочие файлы"/"Задание Codex"/"Комплект"
+                    if all((documents/name).is_file() for name in ("Отчёт.docx","Отчёт.pdf")):
+                        status["retry"]["reuse_report_documents"]=True
                 if config["lab"]=="3" and stage=="report":
                     report_retry=previous.get("report_retry")
                     export_failed=(report_retry=="export" or
@@ -299,9 +347,12 @@ class Jobs:
                 raise ValueError("Сообщение для повтора доступно для ЛР1–3")
             path=directory/"Статус.json"
             save_json(path,status)
+            stderr_log=directory/"Диагностика процесса.txt"
             try:
-                worker=BuildProcess([sys.executable,str(Path(__file__).resolve()),"--worker",str(path)])
+                with stderr_log.open("wb") as stream:
+                    worker=BuildProcess([sys.executable,str(Path(__file__).resolve()),"--worker",str(path)],stderr=stream)
             except OSError as error:
+                record_failure(status,error)
                 status.update(state="error",message=f"Не удалось запустить задачу AnyLab: {error}")
                 save_json(path,status)
                 return status.copy()
@@ -317,7 +368,13 @@ class Jobs:
                     try:
                         current=self.status(key)
                         if current["state"]=="running":
-                            current.update(state="error",message=f"Процесс сборки завершился досрочно (код {code})")
+                            error=RuntimeError(f"Процесс сборки завершился досрочно (код {code})")
+                            try:
+                                stderr=stderr_log.read_text(encoding="utf-8",errors="replace").strip()
+                            except OSError:
+                                stderr=""
+                            record_failure(current,error,stderr=stderr)
+                            current.update(state="error",message=str(error))
                             save_json(path,current)
                     finally:
                         self.active=self.worker=None

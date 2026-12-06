@@ -1,6 +1,7 @@
 """Fill an original DOCX by position, keeping its Word layout objects."""
 import hashlib
 from pathlib import Path
+import re
 
 from docx import Document
 
@@ -48,7 +49,35 @@ def checked_mapping(nodes, updates, keep, kind):
         raise ValueError(f"{kind}: неверные или пересекающиеся идентификаторы")
     missing = nodes.keys() - changed - kept
     if missing:
-        raise ValueError(f"{kind}: без решения остались поля {', '.join(sorted(missing,key=int)[:16])}")
+        raise ValueError(f"{kind}: без решения остались поля {', '.join(sorted(missing,key=int))}")
+
+
+def caption_runs(paragraph, value, nodes):
+    """Keep the original Word sequence field between the caption's two text runs."""
+    from docx.oxml.ns import qn
+
+    match=re.fullmatch(r"(Рисунок|Таблица)\s+(\d+)(\s+[–—-]\s+.*)",value)
+    if not match:
+        return None
+    label,number,description=match.groups()
+    instruction=paragraph.xpath(".//w:instrText")
+    if len(instruction)!=1 or not re.match(rf"\s*SEQ\s+{label}\b",instruction[0].text or ""):
+        return None
+    runs=list(paragraph.iter())
+    position=runs.index(instruction[0])
+    separator=next((i for i in range(position+1,len(runs))
+                    if runs[i].get(qn("w:fldCharType"))=="separate"),None)
+    end=next((i for i in range(position+1,len(runs))
+              if runs[i].get(qn("w:fldCharType"))=="end"),None)
+    if separator is None or end is None or separator>=end:
+        return None
+    prefix=next((node for node in nodes if runs.index(node)<position),None)
+    counter=next((node for node in nodes if separator<runs.index(node)<end),None)
+    suffix=next((node for node in nodes if runs.index(node)>end),None)
+    if prefix is None or counter is None or suffix is None:
+        return None
+    text={prefix:label+" ",counter:number,suffix:description}
+    return [text.get(node,"") for node in nodes]
 
 
 def refill_reference(template, destination, values, *, format_document=None):
@@ -64,7 +93,7 @@ def refill_reference(template, destination, values, *, format_document=None):
         nodes = text[key].xpath(".//w:t")
         if isinstance(new,str):
             # Preserve the first original run properties. Use a list for mixed text styling.
-            new = [new] + [""] * (len(nodes)-1)
+            new = caption_runs(text[key],new,nodes) or [new] + [""] * (len(nodes)-1)
         if not isinstance(new,list) or len(new)!=len(nodes) or any(
                 not isinstance(item,str) or "\n" in item or "\r" in item for item in new):
             raise ValueError(f"Абзац {key}: заполните {len(nodes)} текстовых полей или передайте строку")
@@ -89,7 +118,6 @@ def refill_reference(template, destination, values, *, format_document=None):
             for shape_extent in drawing[0].xpath(".//a:xfrm/a:ext"):
                 shape_extent.set("cx",str(fitted_width))
                 shape_extent.set("cy",str(fitted_height))
-    import re
     remaining=[]
     for paragraph in doc.element.body.xpath(".//w:p"):
         remaining.extend(re.findall(r"\{\{[^{}]+\}\}","".join(t.text or "" for t in paragraph.xpath(".//w:t"))))

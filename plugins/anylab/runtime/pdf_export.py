@@ -12,8 +12,8 @@ def run(command, **kwargs):
     result = subprocess.run(command, capture_output=True, timeout=90,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kwargs)
     if result.returncode:
-        output = result.stderr.decode("utf-8", "replace").strip()
-        raise RuntimeError(output[-500:] or f"Код выхода {result.returncode}")
+        output = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError(f"Код выхода {result.returncode}" + (f"\n{output}" if output else ""))
 
 
 def word(source, target):

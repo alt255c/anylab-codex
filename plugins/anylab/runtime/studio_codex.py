@@ -16,9 +16,16 @@ SKILL = RUNTIME.parent / "skills/anylab/SKILL.md"
 
 
 class AssistantHandoff(RuntimeError):
-    def __init__(self, prompt, message=None):
+    def __init__(self, prompt, message=None, *, details=""):
         super().__init__(message or "Для записи файлов нужен Codex в чате. Скопируйте запрос, а после выполнения продолжите сборку здесь.")
         self.prompt=prompt
+        self.details=details
+
+
+class CodexRunError(RuntimeError):
+    def __init__(self, message, details):
+        super().__init__(message)
+        self.details=details
 
 
 def run_codex(prompt, directory, *, write=False, schema=None, timeout=600, native_experiments=False, settings=None):
@@ -51,27 +58,33 @@ def run_codex(prompt, directory, *, write=False, schema=None, timeout=600, nativ
                                   stdout=log,stderr=subprocess.STDOUT,timeout=timeout,
                                   creationflags=subprocess.CREATE_NO_WINDOW if os.name=="nt" else 0)
         except subprocess.TimeoutExpired as error:
-            raise RuntimeError(f"Codex не успел завершить этап. Журнал: {log.name}") from error
+            raise RuntimeError(f"Codex не успел завершить этап. Журнал: {log_path}") from error
     if result.returncode or not reply.is_file():
+        diagnostics=[]
         with log_path.open("rb") as log:
-            end=log.seek(0,os.SEEK_END)
-            log.seek(max(attempt_start,end-16_384))
-            tail=log.read().decode("utf-8",errors="replace")
-        diagnostics=[tail]
-        for line in tail.splitlines():
-            try:
-                event=json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event,dict):
-                error=event.get("error")
-                diagnostics.append(str(error.get("message","") if isinstance(error,dict) else event.get("message","")))
-        limit=re.search(r"(?im)^(?:ERROR: )?You[’']ve hit your usage limit[^\r\n]*","\n".join(diagnostics))
+            log.seek(attempt_start)
+            for raw in log:
+                line=raw.decode("utf-8",errors="replace").strip()
+                try:
+                    event=json.loads(line)
+                except ValueError:
+                    if line:
+                        diagnostics.append(line)
+                    continue
+                if isinstance(event,dict):
+                    error=event.get("error")
+                    message=error.get("message") if isinstance(error,dict) else event.get("message")
+                    if message and event.get("type") in {"error","turn.failed"}:
+                        diagnostics.append(str(message))
+        details="\n".join(dict.fromkeys(diagnostics))
+        limit=re.search(r"(?im)^(?:ERROR: )?You[’']ve hit your usage limit[^\r\n]*",details)
         if limit:
             reset=re.search(r"try again at (.+)\.$",limit[0])
             detail=f" CLI сообщает, что повтор доступен с {reset[1]}." if reset else ""
-            raise RuntimeError("Достигнут лимит Codex CLI."+detail+" Готовые этапы сохранены.")
-        raise RuntimeError(f"Codex завершил этап с ошибкой. Журнал: {log_path}")
+            raise CodexRunError("Достигнут лимит Codex CLI."+detail+" Готовые этапы сохранены.",details)
+        if reply.is_file():
+            details+="\n\n"+reply.read_text(encoding="utf-8",errors="replace").strip()
+        raise CodexRunError(f"Codex завершил этап с кодом {result.returncode}. Журнал: {log_path}",details.strip())
     return reply.read_text(encoding="utf-8").strip()
 
 
@@ -99,13 +112,13 @@ def write_task(prompt, work, timeout, *, retry=False, refresh=False, native_expe
         if ready.is_file() and ready.read_text(encoding="utf-8-sig").strip()=="OK":
             return
         if timeout is None and reply:
-            raise AssistantHandoff(instructions,reply[:800])
+            raise AssistantHandoff(instructions,"Codex завершил работу, этап остался незавершённым.",details=reply)
     raise AssistantHandoff(request.read_text(encoding="utf-8"))
 
 
 def do_early_lab(config, work, steps, note, retry=None, stage=None):
     from anylab import prepare_lab
-    from models import load
+    from early_delivery import instructions, validate_models
     from studio_build import photo_image
     work.mkdir(parents=True,exist_ok=True)
     context=request_context(config)
@@ -130,10 +143,26 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
         model_instruction=(f"Оформляй все видимые подписи модели, кнопок, параметров интерфейса и графиков "
                            f"на языке {LANGUAGES[language]}. Сохрани имена Java и используй этот язык до получения кадров.\n")
     tasks=[key for key,_ in steps[1:-1]]
+    model_delivery=instructions(config["lab"])
     stages="\n".join(f"- {key} — {label}" for key,label in steps)
     report_rules=""
+    if config["lab"]=="1":
+        report_rules=(
+            "В отчёте ЛР1 используй все 30 рисунков по карте полей. На каждый рисунок нужен один "
+            "настоящий кадр AnyLogic. Покажи целую схему с портами, режимом и результатами. "
+            "Для гистограмм захвати также график и его подписи. Склейки, полосы со счётчиками без схемы "
+            "и отдельные кадры свойств без контекста не подходят. В 1.3 покажи работающие каналы и отдельно "
+            "трёхканальный режим. Перед съёмкой проверь зазоры между подписями, счётчиками, блоками и проводами."
+        )
+    if config["lab"]=="2":
+        report_rules=(
+            "В обоих разделах исходных данных поставь номер выбранного варианта. "
+            "Вставляй схемы и графики только из окон AnyLogic. Покажи целые диаграммы состояний "
+            "обоих заданий и отдельно окна FixedProbabilities, TriangularProbabilities, Simulation и "
+            "обоих варьирований. Приложи исходные кадры с протоколами захвата."
+        )
     if config["lab"]=="3":
-        from lab3_report import CONSOLE, RESULTS, THEORY
+        from lab3_report import CONSOLE, RESULTS
         ids=lambda values:", ".join(sorted(values,key=int))
         report_rules=f"""Особые требования ЛР3:
 - Текст и пути к изображениям запиши только в «Содержимое отчёта.json» в рабочем каталоге: объект с ключами paragraphs и images согласно карте полей. Путь к каждому изображению укажи относительно рабочего каталога или абсолютно. AnyLab заполнит исходный DOCX и создаст PDF. Не открывай и не редактируй документы шаблона, не меняй форматирование, не экспортируй PDF самостоятельно.
@@ -147,8 +176,7 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 - В 3.3 для рисунков 23 и 24 открой панели свойств Source и SelectOutput. Должны читаться параметры источника дней и Java-условие выбора между ветвями. Выделенные блоки на полотне редактора не заменяют панели свойств.
 - Для полей {ids(RESULTS)} нужны кадры окон завершённых прогонов AnyLogic. Создай нативные графики и вывод статистики в ALP до прогона. Передай capture_result в anylogic_desktop.run. Чтобы собрать несколько частей снимка, используй capture_figure с подлинными исходниками и сохрани их рядом.
 - Поля {ids(CONSOLE)} заполняет мастерская настоящим выводом консоли. Сохрани в «Комплект/Проверка» пары <имя>-console.txt и <имя>-result.json. Первый файл содержит исходные строки нужного эксперимента, второй — неизменённый результат моста с путём console_log к оригинальному журналу в рабочем каталоге. Для 3.1 вывод начинается с «Количество экспериментов = 1000» и содержит среднее, минимум и максимум. Для 3.2 сохраняй все строки «Интенсивность=…». Для 3.3 сохраняй все точки обоих экспериментов со строками «Репликаций = 1» и «Репликаций = 100» соответственно. Сохрани настоящие листинги Java из ALP в отведённых полях шаблона.
-- Все другие изображения бери из редактора или окна модели AnyLogic, кроме поля {ids(THEORY)} со схемой алгоритма. Графики результатов строит сама модель AnyLogic. Подписи должны называть окно, график и сценарий, которые видны на снимке. Рисунок 9 показывает общее окно завершённого эксперимента 3.1, рисунок 10 — все нативные гистограммы исходов этой серии.
-- Для вариантов 2 и 3 мастерская строит рисунок 1 и записывает математические формулы по числам задания. Поле изображения 4 для этих вариантов можно опустить.
+- Все другие изображения бери из редактора или окна модели AnyLogic. Для поля 4 сними ветви расчёта исходов 3.1 в редакторе отдельным кадром. Числовые интервалы заполни в таблице по условию варианта. Рисунок 9 показывает общее окно завершённого эксперимента 3.1, рисунок 10 — все нативные гистограммы исходов этой серии.
 """
     feedback=""
     if retry is not None:
@@ -167,7 +195,9 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
     delivery=("Для ЛР3 отчёт передай как «Содержимое отчёта.json», как указано ниже."
               if config["lab"]=="3" else "В корне «Комплект» нужны «Отчёт.docx» и «Отчёт.pdf».")
     report_task=("Карту полей бери из reference-fields.json. Заполни её данными текущей работы."
-                 if config["lab"]=="3" else "Используй finish_lab_report и создай PDF из заполненного DOCX.")
+                 if config["lab"]=="3" else
+                 "Используй finish_lab_report и создай PDF из заполненного DOCX. Сохрани титул, структуру таблиц "
+                 "и порядок заданий, подписей и иллюстраций образца.")
     write_task(f"""Сделай комплект учебной лабораторной AnyLogic. Действуй по локальному навыку {SKILL}.
 Командный интерфейс: {RUNTIME / 'anylab.py'}. Для вариантов возьми реальные задания и числовые данные из этого плагина.
 Работай в текущем каталоге. Модели положи в «Комплект». {delivery} Сохрани результаты проверок в «Комплект/Проверка».
@@ -176,7 +206,9 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 Где по смыслу требуется тире, используй «–» (U+2013). Дефисы и знаки минуса оставляй как в исходных терминах и формулах.
 Для настоящих снимков редактора используй anylogic_desktop.open_editor, anylogic_desktop.capture_editor и anylogic_desktop.close_editor. Открывай готовые ALP из «Комплект», по одной модели за раз. Сначала сними всё окно, просмотри PNG, затем раскрой нужный объект и сними его. При необходимости обрежь исходный кадр через capture_figure. Команды работают с редактором этой сборки и не запускают симуляцию заново. Сохраняй снимки и файлы происхождения в «Комплект/Проверка».
 {report_rules}
-Создай отдельный каталог для каждого задания и положи в него ровно один готовый .alp и необходимые ресурсы. Задания: {', '.join(tasks)}. Для ЛР1–3 не создавай видео. Рабочие копии, логи и промежуточные ALP держи отдельно от «Комплект».
+{model_delivery}
+Перед первым запуском и любыми снимками примени layout_diagrams к итоговым ALP. Открой каждую схему и проверь зазоры между подписями, блоками и параллельными проводами. Если элементы всё ещё перекрываются, раздвинь их и снова выровняй связи до съёмки.
+Для ЛР1–3 не создавай видео. Рабочие копии, логи и промежуточные ALP держи отдельно от «Комплект».
 Сразу после каждого завершённого этапа обновляй файл «Прогресс Codex.json» в рабочем каталоге. Записывай UTF-8 JSON вида {{"done":["assignment"]}}. Добавляй ключи к уже завершённым, не удаляй их. Запиши во временный файл и замени им «Прогресс Codex.json». Делай это во время работы, сразу после проверки каждого результата.
 Допустимые ключи по порядку:
 {stages}
@@ -187,14 +219,7 @@ def do_early_lab(config, work, steps, note, retry=None, stage=None):
 {feedback}
 """,work,timeout=None,retry=retry is not None or stage is not None,refresh=bool(stage or (retry and retry["refresh"])),
                native_experiments=True,settings=config.get("codex"),stage=stage)
-    models={}
-    for task in ([stage] if stage in tasks else tasks):
-        candidates=list((target/task).glob("*.alp"))
-        if len(candidates)!=1:
-            raise RuntimeError(f"Codex · {task}: ожидается одна готовая модель ALP. См. {work / 'Ответ Codex.txt'}")
-        load(candidates[0])
-        models[task]=str(candidates[0])
-    return target,models
+    return target,validate_models(target,config["lab"],stage if stage in tasks else None)
 
 
 def customize_models(config, models, work, note):

@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from studio_build import Lab3ReportError, build, build_steps, config_from
+from studio_build import Lab3ReportError, StageDone, build, build_steps, config_from, early_report_structure
+from studio_codex import AssistantHandoff
 from studio_web import Jobs, run_job
 
 
@@ -66,6 +67,7 @@ class Lab3ReportRetryTests(unittest.TestCase):
                 run_job(path)
             failed=jobs.presentation(jobs.status(key))
             self.assertEqual(failed["message"],str(error))
+            self.assertIn(str(error),failed["diagnostic"])
             self.assertEqual({step["key"]:step["state"] for step in failed["steps"]},
                              {**{step:"done" for step in steps},"report":"failed","archive":"pending"})
             with patch("studio_web.BuildProcess"),patch("studio_web.threading.Thread"):
@@ -106,6 +108,74 @@ class Lab3ReportRetryTests(unittest.TestCase):
             codex.assert_called_once()
             self.assertEqual(codex.call_args.kwargs["stage"],"report")
             self.assertEqual(codex.call_args.args[-1]["report_issue"],str(error))
+
+
+class BuildDiagnosticTests(unittest.TestCase):
+    def test_diagnostic_preserves_chained_error_and_full_codex_reply(self):
+        lines="Длинный вывод\n" * 150 + "Последняя строчка"
+        with TemporaryDirectory() as directory:
+            jobs=Jobs(directory)
+            key="b"*32
+            path=jobs.root/key/"Статус.json"
+            path.parent.mkdir()
+            status={"id":key,"state":"running","message":"Проверка процесса","mode":"full",
+                    "config":{"lab":"2","variant":"4"},
+                    "steps":{"assignment":{"state":"done"},"2.1":{"state":"active"}}}
+            path.write_text(json.dumps(status),encoding="utf-8")
+
+            def fail(*args, **kwargs):
+                try:
+                    raise ValueError("Исходная ошибка")
+                except ValueError as cause:
+                    raise AssistantHandoff("Запрос", "Этап не завершён", details=lines) from cause
+
+            with patch("studio_web.sys.stdin",SimpleNamespace(buffer=io.BytesIO(b"1"))), \
+                    patch("studio_web.build",side_effect=fail):
+                run_job(path)
+            presented=jobs.presentation(jobs.status(key))
+            for text in ("ЛР2, вариант 4", "2.1", "Исходная ошибка", "Проверка процесса", lines):
+                self.assertIn(text,presented["diagnostic"])
+            self.assertEqual(presented["assistant_request"],"Запрос")
+
+    def test_old_builds_still_show_saved_error(self):
+        with TemporaryDirectory() as directory:
+            jobs=Jobs(directory)
+            status={"id":"c"*32,"state":"error","message":"Старая ошибка","config":{"lab":"2"}}
+            self.assertIn("Старая ошибка",jobs.presentation(status)["diagnostic"])
+
+
+class EarlyReportStructureTests(unittest.TestCase):
+    def test_blank_paragraphs_are_optional_but_table_shape_and_captions_are_required(self):
+        from docx import Document
+
+        reference=Document()
+        reference.add_paragraph("Задача №1")
+        blank=reference.add_paragraph()
+        caption=reference.add_paragraph("Таблица 1 – Измерения")
+        table=reference.add_table(rows=2, cols=2)
+        expected=early_report_structure(reference)
+        blank._p.getparent().remove(blank._p)
+        self.assertEqual(early_report_structure(reference),expected)
+        caption.text="Таблица 2 – Измерения"
+        self.assertNotEqual(early_report_structure(reference),expected)
+        caption.text="Таблица 1 – Измерения"
+        table.add_row()
+        self.assertNotEqual(early_report_structure(reference),expected)
+
+    def test_report_retry_reuses_valid_docx_and_pdf_without_calling_codex(self):
+        config={"lab":"1","speed":0,"idea":"","codex":{}}
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/"Настройки.json").write_text(json.dumps(config),encoding="utf-8")
+            with (
+                patch("studio_build.config_from",return_value=config),
+                patch("studio_build.validate_early_report") as validate,
+                patch("studio_codex.do_early_lab") as codex,
+            ):
+                with self.assertRaises(StageDone):
+                    build(config,root,stage="report",retry={"reuse_report_documents":True})
+            codex.assert_not_called()
+            validate.assert_called_once()
 
 
 if __name__=="__main__":

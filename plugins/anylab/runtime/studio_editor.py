@@ -9,7 +9,7 @@ import time
 from types import SimpleNamespace
 import uuid
 
-from bridge.anylogic import locate
+from bridge.anylogic import adapt_alp_version, locate
 from projects import copy_resources
 from studio_process import windows_job
 
@@ -28,14 +28,19 @@ class Editor:
         self.close()
         if model.suffix.lower()!=".alp" or not model.is_file():
             raise ValueError("Выберите существующую модель ALP этой сборки")
-        self.home,_=locate()
+        self.home,version=locate()
         folder=self.root/"Редактор AnyLogic"/uuid.uuid4().hex
         folder.mkdir(parents=True)
         staged=folder/"Модель"
         staged.mkdir()
         copy_resources(model,staged,False)
         copy=staged/model.name
-        shutil.copy2(model,copy)
+        from xml.dom import minidom
+        document=minidom.parse(str(model))
+        if adapt_alp_version(document.documentElement,version):
+            copy.write_bytes(document.toxml(encoding="utf-8"))
+        else:
+            shutil.copy2(model,copy)
         self.workspace=folder/"workspace"
         prefs=self.workspace/".metadata"/".plugins"/"org.eclipse.core.runtime"/".settings"
         prefs.mkdir(parents=True)
@@ -84,6 +89,11 @@ class Editor:
         buffer=StringIO()
         with redirect_stdout(buffer):
             command(SimpleNamespace(cmd="capture",window=editor["hwnd"],out=destination),self.home)
+        from capture_figures import digest
+        sidecar=destination.with_name(destination.name+".capture.json")
+        proof=json.loads(sidecar.read_text(encoding="utf-8"))
+        proof["editor_model"]={"path":str(self.model),"sha256":digest(self.model)}
+        sidecar.write_text(json.dumps(proof,ensure_ascii=False,indent=2),encoding="utf-8")
         result=json.loads(buffer.getvalue())
         result.update(state="captured",model=str(self.model))
         return result

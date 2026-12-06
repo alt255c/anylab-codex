@@ -5,12 +5,32 @@ import unittest
 from models import child, children, load
 from bridge.anylogic import field
 from orthogonal_diagrams import align_diagrams, axis, xy
-from diagram_routing import STATION_CLEARANCE, WireGrid, arrange_station_diagram, block_box, overlaps
+from diagram_routing import (STATION_CLEARANCE, WireGrid, arrange_station_diagram, block_box,
+                             block_labels, intersects, overlaps, separate_blocks)
 from station_layout import use_direct_fuel_supply
 
 
 class OrthogonalDiagrams(unittest.TestCase):
     templates = Path(__file__).with_name("templates") / "models"
+
+    def test_native_labels_and_blocks_have_separate_positions(self):
+        from xml.dom import minidom
+
+        doc=minidom.parseString("""<Diagram>
+          <EmbeddedObject><Name>ДлиннаяПодпись</Name><X>100</X><Y>100</Y>
+            <ActiveObjectClass><PackageName>com.anylogic.libraries.processmodeling</PackageName><ClassName>Queue</ClassName></ActiveObjectClass>
+            <Label><X>0</X><Y>-25</Y></Label></EmbeddedObject>
+          <EmbeddedObject><Name>ВтораяПодпись</Name><X>113</X><Y>100</Y>
+            <ActiveObjectClass><PackageName>com.anylogic.libraries.processmodeling</PackageName><ClassName>Queue</ClassName></ActiveObjectClass>
+            <Label><X>0</X><Y>-25</Y></Label></EmbeddedObject>
+        </Diagram>""")
+        blocks={field(node,"Name"):node for node in children(doc.documentElement,"EmbeddedObject")}
+        self.assertIn("ВтораяПодпись",separate_blocks(blocks))
+        boxes={name:block_box(block) for name,block in blocks.items()}
+        notes=block_labels(blocks,boxes,[(94,71,207,93)])
+        self.assertEqual(len(notes),3)
+        for a,b in combinations([*boxes.values(),*notes],2):
+            self.assertFalse(intersects(a,b))
 
     def test_all_templates_have_square_wires_after_preparation(self):
         for path in self.templates.glob("*/*/*.alp"):
@@ -38,6 +58,20 @@ class OrthogonalDiagrams(unittest.TestCase):
                     if field(n,"Name") == "связь1996200000133")
         points = [xy(p) for p in children(child(link,"Points"),"Point")]
         self.assertEqual(points,[(13,0),(173,0)])
+
+    def test_turnstile_statechart_entry_reaches_s0_from_above(self):
+        _,model=load(self.templates/"2.2"/"1"/"Model.alp")
+        states=model.getElementsByTagName("StatechartElement")
+        entry=next(node for node in states if node.getAttribute("Class")=="EntryPoint")
+        target=child(entry,"Properties").getAttribute("Target")
+        first=next(node for node in states if field(node,"Id")==target)
+        x,y=xy(entry)
+        a,b=xy(first)
+        width=float(child(first,"Properties").getAttribute("Width"))
+        points=[xy(p) for p in children(child(entry,"Points"),"Point")]
+        self.assertEqual(field(first,"Name"),"S0")
+        self.assertTrue(all(px==0 for px,_ in points))
+        self.assertEqual((x+points[-1][0],y+points[-1][1]),(a+width/2,b))
 
     def test_routes_avoid_obstacles_and_keep_separate_lanes(self):
         obstacle=(20,-10,60,10)

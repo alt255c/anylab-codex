@@ -9,6 +9,7 @@ from models import child, children, load
 from metro_presets import MALLS, STATIONS, add_label, apply_metro_preset
 from studio_catalog import COMPOSITIONS, PARTS
 from orthogonal_diagrams import align_diagrams
+from diagram_routing import arrange_other_diagrams
 
 CAR_PALETTE = {
     "brick": ("Кирпичный", "B44F46"), "purple": ("Фиолетовый", "7961A8"),
@@ -249,6 +250,8 @@ def decorate(path, key, config):
         if author is not None:
             put(author,"Text",f"{config['student']} · {config['group']} · ЛР{key}")
     align_diagrams(model)
+    if not key.startswith("6."):
+        arrange_other_diagrams(model)
     path.write_bytes(doc.toxml(encoding="utf-8"))
 
 

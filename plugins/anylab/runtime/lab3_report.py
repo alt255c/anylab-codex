@@ -8,8 +8,7 @@ from pathlib import Path
 from capture_figures import digest, validate_capture_figure
 
 
-# Figure slots for the algorithm and native console transcripts.
-THEORY = {"4"}
+# Figure slots replaced by native console transcripts in the DOCX.
 CONSOLE = {
     "11": ("Рисунок 8", "Статистика серии из 1 000 периодов в консоли AnyLogic"),
     "22": ("Рисунок 19", "Вывод варьирования входной интенсивности в консоли AnyLogic"),
@@ -211,7 +210,7 @@ def validate_figures(images, directory):
     seen={}
     errors=[]
     for key, location in images.items():
-        if key in THEORY or key in CONSOLE:
+        if key in CONSOLE:
             continue
         image=Path(location).resolve(strict=True)
         if not image.is_relative_to(directory):
@@ -229,6 +228,8 @@ def validate_figures(images, directory):
                 if not path.is_relative_to(directory):
                     raise ValueError("Приложите исходный кадр к комплекту")
                 proof=json.loads(path.with_name(path.name+".capture.json").read_text(encoding="utf-8"))
+                if key=="4" and proof.get("window",{}).get("executable","").casefold()!="anylogic.exe":
+                    raise ValueError("Нужен снимок схемы расчёта исходов из редактора AnyLogic")
                 if key in RESULTS and proof.get("experiment_result",{}).get("state")!="finished":
                     raise ValueError("Нужен кадр окна завершённого эксперимента, снятый при прогоне")
                 if key=="16" and proof.get("window",{}).get("executable","").casefold()=="anylogic.exe":
@@ -581,7 +582,7 @@ def write_receipt(report, images, *, evidence_directory=None):
     directory.mkdir(exist_ok=True)
     proof=(evidence_directory or directory).resolve()
     evidence={key:Path(path).resolve().relative_to(proof).as_posix()
-              for key,path in images.items() if key not in THEORY and key not in CONSOLE}
+              for key,path in images.items() if key not in CONSOLE}
     consoles={key:digest(path) for key,(path,_) in console_evidence(proof).items()}
     (directory/RECEIPT).write_text(json.dumps({"docx_sha256":digest(report),"figures":evidence,"console":consoles},
                                               ensure_ascii=False,indent=2),encoding="utf-8")
@@ -591,7 +592,7 @@ def verify_receipt(report, expected, *, evidence_directory=None):
     directory=report.parent/"Проверка"
     try:
         receipt=json.loads((directory/RECEIPT).read_text(encoding="utf-8"))
-        if receipt["docx_sha256"]!=digest(report) or set(receipt["figures"])!=set(expected)-THEORY-CONSOLE.keys():
+        if receipt["docx_sha256"]!=digest(report) or set(receipt["figures"])!=set(expected)-CONSOLE.keys():
             raise ValueError("Отчёт или перечень обязательных снимков изменился")
         sources=evidence_directory or directory
         current={key:digest(path) for key,(path,_) in console_evidence(sources).items()}

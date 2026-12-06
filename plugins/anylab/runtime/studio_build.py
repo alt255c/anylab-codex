@@ -479,6 +479,32 @@ def validate_title(config, docx, pdf=None):
             raise ValueError(f"ЛР{config['lab']} · проверьте номер работы, реквизиты и отдельную первую страницу ({format_name}).")
 
 
+def early_report_structure(document):
+    """Keep ordered template landmarks independent of paragraph spacing."""
+    from docx.oxml.ns import qn
+
+    landmarks=[]
+    for node in document.element.body:
+        if node.tag==qn("w:tbl"):
+            rows=tuple(tuple((cell.grid_span,cell.vMerge) for cell in row.tc_lst) for row in node.tr_lst)
+            landmarks.append(("table",rows))
+        elif node.tag==qn("w:sectPr") or node.xpath("./w:pPr/w:sectPr"):
+            landmarks.append(("section",))
+        drawings=node.xpath(".//w:drawing | .//w:pict")
+        if drawings:
+            landmarks.append(("images",len(drawings)))
+        if node.tag==qn("w:p"):
+            text="".join(node.xpath(".//w:t/text()")).strip()
+            task=re.fullmatch(r"Задача\s*№?\s*(\d+)",text)
+            caption=re.match(r"(Таблица|Рисунок|Рис\.)\s*(\d+)\s*[-–—]",text)
+            if task:
+                landmarks.append(("task",task[1]))
+            elif caption:
+                kind="table caption" if caption[1]=="Таблица" else "figure caption"
+                landmarks.append((kind,caption[2]))
+    return landmarks
+
+
 def validate_early_report(config, target, *, check_pdf=True, evidence_directory=None):
     from docx import Document
     from pypdf import PdfReader
@@ -489,13 +515,24 @@ def validate_early_report(config, target, *, check_pdf=True, evidence_directory=
     from docx.oxml.ns import qn
     # Lab 3 formatting inserts explanatory paragraphs and restores subsection titles.
     # Its complete formatted body is bound to the receipt written by finish_lab_report.
-    structure=lambda doc: [node.tag for node in doc.element.body
-                           if config["lab"]!="3" or node.tag!=qn("w:p")]
+    if config["lab"]=="3":
+        structure=lambda doc: [node.tag for node in doc.element.body if node.tag!=qn("w:p")]
+    else:
+        structure=early_report_structure
+        from lab3_report import cover_layout
+        if cover_layout(document)!=cover_layout(reference):
+            raise ValueError(f"ЛР{config['lab']} · DOCX должен сохранять титульный лист встроенного образца")
     if structure(document)!=structure(reference):
         raise ValueError(f"ЛР{config['lab']} · DOCX должен сохранять структуру встроенного образца")
     text=" ".join(body.xpath(".//w:t/text()"))
     if "{{" in text or "}}" in text:
         raise ValueError("В отчёте остались незаполненные поля образца")
+    if config["lab"]=="1":
+        from lab1_report import verify_document_figures
+        verify_document_figures(document,evidence_directory or target/"Проверка")
+    if config["lab"]=="2":
+        from lab2_report import verify_document
+        verify_document(document,evidence_directory or target/"Проверка",config["variant"])
     if config["lab"]=="3":
         from capture_figures import digest
         from lab3_layout import validate_layout
@@ -592,6 +629,9 @@ def assemble_lab3_report(config,work,target,data):
 
 def publish_archive(content, archive, lab, report_directory=None):
     content=content.resolve()
+    if lab in {"1","2","3"}:
+        from early_delivery import validate_models
+        validate_models(content,lab)
     tmp=archive.with_suffix(".tmp")
     paths=[content/"Отчёт.docx",content/"Отчёт.pdf"]
     tasks=LABS[lab]["tasks"]
@@ -786,7 +826,16 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
             progress(stage,"active")
             reuse_report=(stage=="report" and config["lab"]=="3" and retry
                           and retry.get("reuse_report_payload") and (work/"Содержимое отчёта.json").is_file())
-            if not reuse_report:
+            reuse_documents=False
+            if stage=="report" and config["lab"] in {"1","2"} and retry and retry.get("reuse_report_documents"):
+                try:
+                    validate_early_report(config,target)
+                except (ValueError,OSError) as error:
+                    retry={**retry,"report_issue":str(error)}
+                else:
+                    note("Используем проверенные DOCX и PDF")
+                    reuse_documents=True
+            if not reuse_report and not reuse_documents:
                 do_early_lab(config,work,steps[:-1],note,retry,stage=stage)
             if stage=="report":
                 if config["lab"]=="3":
@@ -801,7 +850,7 @@ def build(raw, destination, note=lambda message: None, *, prepare_only=False, pr
                         do_early_lab(config,work,steps[:-1],note,retry,stage=stage)
                         note("Проверка исправлений и экспорт отчёта")
                         assemble_lab3_report(config,work,target,data)
-                else:
+                elif not reuse_documents:
                     normalize_early_report(target,data)
                     validate_early_report(config,target)
                 early_report_translation(target,config,work/"Перевод отчёта")

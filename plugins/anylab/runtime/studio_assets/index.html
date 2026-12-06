@@ -134,6 +134,14 @@
             <progress id="progress-bar"></progress>
             <ol id="job-steps" class="step-list"></ol>
           </div>
+          <div id="build-diagnostic" hidden>
+            <details>
+              <summary>Полная диагностика ошибки</summary>
+              <pre id="diagnostic-text" tabindex="0"></pre>
+            </details>
+            <button id="copy-diagnostic" type="button" class="secondary">Скопировать для ChatGPT</button>
+            <span id="copy-diagnostic-state" class="quiet" role="status"></span>
+          </div>
           <div id="assistant-handoff" hidden>
             <label>Запрос для чата Codex<textarea id="assistant-request" rows="4" readonly></textarea></label>
             <button id="copy-assistant-request" type="button" class="secondary">Скопировать запрос</button>
